@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING
@@ -75,6 +75,8 @@ class PlotsStageConfig(StageConfig):
     name: str = "plots"
     timestep_analysis_results_dir: Path = MISSING
     frame_duration: float = MISSING
+    channels: Optional[list[int]] = None
+    channels_sae: Optional[list[int]] = None
 
 
 class Timesteps(str, Enum):
@@ -90,6 +92,8 @@ class PriorStageConfig(StageConfig):
 
     start_channel: Optional[int] = None
     end_channel: Optional[int] = None
+    channels: Optional[list[int]] = None
+    channels_sae: Optional[list[int]] = None
     timesteps: Timesteps = MISSING
     n_results: int = MISSING
     seeds: Optional[list[int]] = None
@@ -186,6 +190,23 @@ class RepresentationStageConfig(StageConfig):
 @dataclass
 class FabricConfig:
     accelerator: str
+    strategy: str = "ddp"
+    devices: Any = "auto"
+
+
+@dataclass
+class BrevConfig:
+    profile: str = "a100"
+    instance_name: str = "flux2-interpretability"
+    persistent_disk_gb: int = 250
+    stoppable: bool = True
+    auto_stop_on_finish: bool = True
+    idle_timeout_min: int = 15
+    remote_user: str = "ubuntu"
+    remote_host: Optional[str] = None
+    remote_workspace_root: str = "/home/ubuntu/workspace"
+    remote_repo_dir: str = "/home/ubuntu/workspace/diffusion-deep-dream-research"
+    remote_venv: str = "/home/ubuntu/.venv"
 
 
 @dataclass
@@ -207,6 +228,7 @@ class ExperimentConfig:
     stages: dict[Stage, StageConfig] = field(default_factory=dict)
 
     fabric: FabricConfig = MISSING
+    brev: Optional[BrevConfig] = None
 
     model_to_analyse: AssetConfig = MISSING
     target_layer_name: str = MISSING
@@ -226,6 +248,7 @@ def register_configs():
     cs.store(group="models", name="schema", node=AssetConfig)
     cs.store(group="datasets", name="schema", node=AssetConfig)
     cs.store(group="fabric", name="schema", node=FabricConfig)
+    cs.store(group="brev", name="schema", node=BrevConfig)
     cs.store(group="model_to_analyse", name="schema", node=AssetConfig)
     cs.store(group="sae", name="schema", node=AssetConfig)
     cs.store(group="stages", name="provision_schema", node=ProvisionStageConfig)

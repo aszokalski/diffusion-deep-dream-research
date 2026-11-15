@@ -1,0 +1,25 @@
+[Unit]
+Description=Brev Cloud Idle GPU Watchdog & Cost Protection Daemon
+Documentation=https://github.com/cywinski/diffusion-deep-dream-research
+After=network.target nvidia-persistenced.service multi-user.target
+Wants=nvidia-persistenced.service
+
+[Service]
+Type=simple
+Environment="IDLE_THRESHOLD_MINUTES=15"
+Environment="CHECK_INTERVAL_SECONDS=60"
+Environment="BOOT_GRACE_PERIOD_SECONDS=600"
+Environment="HEARTBEAT_MAX_AGE_SECONDS=1200"
+Environment="WORKSPACE_DIR=/home/ubuntu/workspace"
+ExecStart=/usr/local/bin/brev-idle-watchdog.sh
+Restart=always
+RestartSec=15
+User=root
+StandardOutput=journal
+StandardError=journal
+KillMode=process
+TimeoutStopSec=30
+SendSIGKILL=yes
+
+[Install]
+WantedBy=multi-user.target

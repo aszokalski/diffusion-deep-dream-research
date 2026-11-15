@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import pickle
-from typing import Dict, List, Literal, cast
+from typing import Dict, List, Literal, Optional, cast
 
 from loguru import logger
 import numpy as np
@@ -18,6 +18,7 @@ from diffusion_deep_dream_research.utils.deep_dream_results_reading_utils import
     DeepDreamResult,
     get_deep_dream_results,
 )
+from diffusion_deep_dream_research.utils.heartbeat import HeartbeatReporter
 from diffusion_deep_dream_research.utils.prior_results_reading_utils import (
     ChannelPriors,
     get_prior_results,
@@ -60,6 +61,7 @@ def process_representation(
     stage_config: RepresentationStageConfig,
     timestep_analysis_config: TimestepAnalysisStageConfig,
     use_sae: bool,
+    heartbeat: Optional[HeartbeatReporter] = None,
 ):
     logger.info(f"Starting process_representation | Use SAE: {use_sae}")
 
@@ -138,6 +140,8 @@ def process_representation(
     logger.info(f"Processing {n_channels} channels...")
 
     for channel_id in range(n_channels):
+        if heartbeat is not None:
+            heartbeat.touch(note=f"representation:sae={use_sae}:ch_{channel_id}")
         if channel_id % 100 == 0:
             logger.info(f"Processing channel batch starting at {channel_id}/{n_channels}")
 
@@ -219,13 +223,14 @@ def run_representation(config: ExperimentConfig):
     timestep_analysis_config = cast(
         TimestepAnalysisStageConfig, config.stages[Stage.timestep_analysis]
     )
+    heartbeat = HeartbeatReporter.from_config(config)
 
     logger.info("Initiating Standard (Raw) Channel Processing")
-    process_representation(config, stage_config, timestep_analysis_config, False)
+    process_representation(config, stage_config, timestep_analysis_config, False, heartbeat=heartbeat)
 
     if config.use_sae:
         logger.info("Initiating SAE Channel Processing (config.use_sae=True)")
-        process_representation(config, stage_config, timestep_analysis_config, True)
+        process_representation(config, stage_config, timestep_analysis_config, True, heartbeat=heartbeat)
     else:
         logger.info("Skipping SAE Channel Processing (config.use_sae=False)")
 

@@ -1,0 +1,913 @@
+{
+  "experiment_name": "stage1_baseline",
+  "data_root": "/home/ubuntu/workspace/data",
+  "completed_stages": {
+    "provision": "stage1_baseline/Stage.provision/2026-11-14/02-20-10",
+    "capture": "stage1_baseline/Stage.capture/2026-11-14/02-20-18",
+    "timestep_analysis": "stage1_baseline/Stage.timestep_analysis/2026-11-14/02-23-24",
+    "plots": "stage1_baseline/Stage.plots/2026-11-14/02-23-34",
+    "prior": "stage1_baseline/Stage.prior/2026-11-14/02-44-40",
+    "deep_dream": "stage1_baseline/Stage.deep_dream/2026-11-14/02-46-25",
+    "representation": "stage1_baseline/Stage.representation/2026-11-14/02-52-43"
+  },
+  "durations_sec": {
+    "provision": 7.49,
+    "capture": 185.9,
+    "timestep_analysis": 10.43,
+    "plots": 15.22,
+    "prior": 104.86,
+    "deep_dream": 378.22,
+    "representation": 17.9
+  },
+  "verification": {
+    "raw_channels": [
+      144,
+      618,
+      632,
+      395,
+      594
+    ],
+    "sae_channels": [
+      5081,
+      13272,
+      1110,
+      14467,
+      16495
+    ],
+    "plots": {
+      "raw": [
+        "/home/ubuntu/workspace/data/outputs/stage1_baseline/Stage.plots/2026-11-14/02-23-34/plots/channel_0144.gif",
+        "/home/ubuntu/workspace/data/outputs/stage1_baseline/Stage.plots/2026-11-14/02-23-34/plots/channel_0618.gif",
+        "/home/ubuntu/workspace/data/outputs/stage1_baseline/Stage.plots/2026-11-14/02-23-34/plots/channel_0632.gif",
+        "/home/ubuntu/workspace/data/outputs/stage1_baseline/Stage.plots/2026-11-14/02-23-34/plots/channel_0395.gif",
+        "/home/ubuntu/workspace/data/outputs/stage1_baseline/Stage.plots/2026-11-14/02-23-34/plots/channel_0594.gif"
+      ],
+      "sae": [
+        "/home/ubuntu/workspace/data/outputs/stage1_baseline/Stage.plots/2026-11-14/02-23-34/plots_sae/channel_5081.gif",
+        "/home/ubuntu/workspace/data/outputs/stage1_baseline/Stage.plots/2026-11-14/02-23-34/plots_sae/channel_13272.gif",
+        "/home/ubuntu/workspace/data/outputs/stage1_baseline/Stage.plots/2026-11-14/02-23-34/plots_sae/channel_1110.gif",
+        "/home/ubuntu/workspace/data/outputs/stage1_baseline/Stage.plots/2026-11-14/02-23-34/plots_sae/channel_14467.gif",
+        "/home/ubuntu/workspace/data/outputs/stage1_baseline/Stage.plots/2026-11-14/02-23-34/plots_sae/channel_16495.gif"
+      ]
+    },
+    "priors": {
+      "raw": {
+        "144": {
+          "images": 3,
+          "latents": 3
+        },
+        "618": {
+          "images": 3,
+          "latents": 3
+        },
+        "632": {
+          "images": 3,
+          "latents": 3
+        },
+        "395": {
+          "images": 3,
+          "latents": 3
+        },
+        "594": {
+          "images": 3,
+          "latents": 3
+        }
+      },
+      "sae": {
+        "5081": {
+          "images": 3,
+          "latents": 3
+        },
+        "13272": {
+          "images": 3,
+          "latents": 3
+        },
+        "1110": {
+          "images": 3,
+          "latents": 3
+        },
+        "14467": {
+          "images": 3,
+          "latents": 3
+        },
+        "16495": {
+          "images": 3,
+          "latents": 3
+        }
+      }
+    },
+    "deep_dream": {
+      "raw": {
+        "144": {
+          "timestep_0000": {
+            "images": 3,
+            "activation": 15.046875,
+            "total_loss": -14.326143264770508
+          },
+          "timestep_0031": {
+            "images": 3,
+            "activation": 13.859375,
+            "total_loss": -13.145998001098633
+          },
+          "timestep_0461": {
+            "images": 3,
+            "activation": 10.7109375,
+            "total_loss": -10.082658767700195
+          },
+          "timestep_0741": {
+            "images": 3,
+            "activation": 7.7421875,
+            "total_loss": -7.14236307144165
+          }
+        },
+        "618": {
+          "timestep_0000": {
+            "images": 3,
+            "activation": 17.328125,
+            "total_loss": -16.68952178955078
+          },
+          "timestep_0311": {
+            "images": 3,
+            "activation": 11.515625,
+            "total_loss": -10.901226997375488
+          },
+          "timestep_0691": {
+            "images": 3,
+            "activation": 6.90234375,
+            "total_loss": -6.311829090118408
+          }
+        },
+        "632": {
+          "timestep_0000": {
+            "images": 3,
+            "activation": 25.78125,
+            "total_loss": -25.18637466430664
+          },
+          "timestep_0181": {
+            "images": 3,
+            "activation": 20.234375,
+            "total_loss": -19.659704208374023
+          },
+          "timestep_0681": {
+            "images": 3,
+            "activation": 6.98046875,
+            "total_loss": -6.449508190155029
+          },
+          "timestep_0901": {
+            "images": 3,
+            "activation": 5.13671875,
+            "total_loss": -4.661979675292969
+          }
+        },
+        "395": {
+          "timestep_0000": {
+            "images": 3,
+            "activation": 17.0,
+            "total_loss": -16.384519577026367
+          },
+          "timestep_0321": {
+            "images": 3,
+            "activation": 10.15625,
+            "total_loss": -9.598143577575684
+          },
+          "timestep_0441": {
+            "images": 3,
+            "activation": 8.9921875,
+            "total_loss": -8.432857513427734
+          },
+          "timestep_0581": {
+            "images": 3,
+            "activation": 7.97265625,
+            "total_loss": -7.412715435028076
+          }
+        },
+        "594": {
+          "timestep_0000": {
+            "images": 3,
+            "activation": 16.1875,
+            "total_loss": -15.498794555664062
+          },
+          "timestep_0041": {
+            "images": 3,
+            "activation": 13.9453125,
+            "total_loss": -13.285083770751953
+          },
+          "timestep_0241": {
+            "images": 3,
+            "activation": 9.4609375,
+            "total_loss": -8.79300594329834
+          },
+          "timestep_0359": {
+            "images": 3,
+            "activation": 7.54296875,
+            "total_loss": -6.861021518707275
+          }
+        }
+      },
+      "sae": {
+        "5081": {
+          "timestep_0000": {
+            "images": 3,
+            "activation": 32.9375,
+            "total_loss": -23.2882022857666
+          },
+          "timestep_0291": {
+            "images": 3,
+            "activation": 35.03125,
+            "total_loss": -27.115591049194336
+          },
+          "timestep_0621": {
+            "images": 3,
+            "activation": 30.765625,
+            "total_loss": -21.48861312866211
+          },
+          "timestep_0871": {
+            "images": 3,
+            "activation": 30.5,
+            "total_loss": -20.470542907714844
+          }
+        },
+        "13272": {
+          "timestep_0000": {
+            "images": 3,
+            "activation": 47.34375,
+            "total_loss": -46.77339553833008
+          },
+          "timestep_0001": {
+            "images": 3,
+            "activation": 48.375,
+            "total_loss": -47.80763626098633
+          },
+          "timestep_0521": {
+            "images": 3,
+            "activation": 29.046875,
+            "total_loss": -28.242441177368164
+          },
+          "timestep_0621": {
+            "images": 3,
+            "activation": 22.546875,
+            "total_loss": -21.789508819580078
+          }
+        },
+        "1110": {
+          "timestep_0000": {
+            "images": 3,
+            "activation": 51.84375,
+            "total_loss": -51.759735107421875
+          },
+          "timestep_0501": {
+            "images": 3,
+            "activation": 19.859375,
+            "total_loss": -19.76346206665039
+          },
+          "timestep_0661": {
+            "images": 3,
+            "activation": 10.5390625,
+            "total_loss": -10.521843910217285
+          },
+          "timestep_0941": {
+            "images": 3,
+            "activation": 9.28125,
+            "total_loss": -9.137829780578613
+          }
+        },
+        "14467": {
+          "timestep_0000": {
+            "images": 3,
+            "activation": 22.984375,
+            "total_loss": -21.749143600463867
+          },
+          "timestep_0361": {
+            "images": 3,
+            "activation": 25.25,
+            "total_loss": -23.702959060668945
+          },
+          "timestep_0701": {
+            "images": 3,
+            "activation": 24.34375,
+            "total_loss": -22.36992835998535
+          },
+          "timestep_0901": {
+            "images": 3,
+            "activation": 16.328125,
+            "total_loss": -14.075990676879883
+          }
+        },
+        "16495": {
+          "timestep_0000": {
+            "images": 3,
+            "activation": 49.75,
+            "total_loss": -49.5316276550293
+          },
+          "timestep_0041": {
+            "images": 3,
+            "activation": 44.96875,
+            "total_loss": -44.78251647949219
+          },
+          "timestep_0361": {
+            "images": 3,
+            "activation": 20.453125,
+            "total_loss": -20.30194091796875
+          },
+          "timestep_0651": {
+            "images": 3,
+            "activation": 12.796875,
+            "total_loss": -12.572653770446777
+          }
+        }
+      }
+    },
+    "representation_shards": {
+      "raw": [
+        {
+          "channel": 144,
+          "active_in_meta": true,
+          "timesteps": [
+            0,
+            1,
+            21,
+            31,
+            41,
+            61,
+            81,
+            101,
+            121,
+            141,
+            161,
+            181,
+            201,
+            221,
+            241,
+            261,
+            281,
+            301,
+            321,
+            341,
+            361,
+            381,
+            401,
+            421,
+            441,
+            461,
+            481,
+            501,
+            521,
+            541,
+            561,
+            581,
+            601,
+            621,
+            641,
+            661,
+            681,
+            701,
+            721,
+            741,
+            761,
+            781,
+            801,
+            821,
+            841,
+            861,
+            881,
+            901,
+            921,
+            941,
+            961,
+            981
+          ]
+        },
+        {
+          "channel": 618,
+          "active_in_meta": true,
+          "timesteps": [
+            0,
+            1,
+            21,
+            41,
+            61,
+            81,
+            101,
+            121,
+            141,
+            161,
+            181,
+            201,
+            221,
+            241,
+            261,
+            281,
+            301,
+            311,
+            321,
+            341,
+            361,
+            381,
+            401,
+            421,
+            441,
+            461,
+            481,
+            501,
+            521,
+            541,
+            561,
+            581,
+            601,
+            621,
+            641,
+            661,
+            681,
+            691,
+            701,
+            721,
+            741,
+            761,
+            781,
+            801,
+            821,
+            841,
+            861,
+            881,
+            901,
+            921,
+            941,
+            961,
+            981
+          ]
+        },
+        {
+          "channel": 632,
+          "active_in_meta": true,
+          "timesteps": [
+            0,
+            1,
+            21,
+            41,
+            61,
+            81,
+            101,
+            121,
+            141,
+            161,
+            181,
+            201,
+            221,
+            241,
+            261,
+            281,
+            301,
+            321,
+            341,
+            361,
+            381,
+            401,
+            421,
+            441,
+            461,
+            481,
+            501,
+            521,
+            541,
+            561,
+            581,
+            601,
+            621,
+            641,
+            661,
+            681,
+            701,
+            721,
+            741,
+            761,
+            781,
+            801,
+            821,
+            841,
+            861,
+            881,
+            901,
+            921,
+            941,
+            961,
+            981
+          ]
+        },
+        {
+          "channel": 395,
+          "active_in_meta": true,
+          "timesteps": [
+            0,
+            1,
+            21,
+            41,
+            61,
+            81,
+            101,
+            121,
+            141,
+            161,
+            181,
+            201,
+            221,
+            241,
+            261,
+            281,
+            301,
+            321,
+            341,
+            361,
+            381,
+            401,
+            421,
+            441,
+            461,
+            481,
+            501,
+            521,
+            541,
+            561,
+            581,
+            601,
+            621,
+            641,
+            661,
+            681,
+            701,
+            721,
+            741,
+            761,
+            781,
+            801,
+            821,
+            841,
+            861,
+            881,
+            901,
+            921,
+            941,
+            961,
+            981
+          ]
+        },
+        {
+          "channel": 594,
+          "active_in_meta": true,
+          "timesteps": [
+            0,
+            1,
+            21,
+            41,
+            61,
+            81,
+            101,
+            121,
+            141,
+            161,
+            181,
+            201,
+            221,
+            241,
+            261,
+            281,
+            301,
+            321,
+            341,
+            359,
+            361,
+            381,
+            401,
+            421,
+            441,
+            461,
+            481,
+            501,
+            521,
+            541,
+            561,
+            581,
+            601,
+            621,
+            641,
+            661,
+            681,
+            701,
+            721,
+            741,
+            761,
+            781,
+            801,
+            821,
+            841,
+            861,
+            881,
+            901,
+            921,
+            941,
+            961,
+            981
+          ]
+        }
+      ],
+      "sae": [
+        {
+          "channel": 5081,
+          "active_in_meta": true,
+          "timesteps": [
+            0,
+            1,
+            21,
+            41,
+            61,
+            81,
+            101,
+            121,
+            141,
+            161,
+            181,
+            201,
+            221,
+            241,
+            261,
+            281,
+            291,
+            301,
+            321,
+            341,
+            361,
+            381,
+            401,
+            421,
+            441,
+            461,
+            481,
+            501,
+            521,
+            541,
+            561,
+            581,
+            601,
+            621,
+            641,
+            661,
+            681,
+            701,
+            721,
+            741,
+            761,
+            781,
+            801,
+            821,
+            841,
+            861,
+            871,
+            881,
+            901,
+            921,
+            941,
+            961,
+            981
+          ]
+        },
+        {
+          "channel": 13272,
+          "active_in_meta": true,
+          "timesteps": [
+            0,
+            1,
+            21,
+            41,
+            61,
+            81,
+            101,
+            121,
+            141,
+            161,
+            181,
+            201,
+            221,
+            241,
+            261,
+            281,
+            301,
+            321,
+            341,
+            361,
+            381,
+            401,
+            421,
+            441,
+            461,
+            481,
+            501,
+            521,
+            541,
+            561,
+            581,
+            601,
+            621,
+            641,
+            661,
+            681,
+            701,
+            721,
+            741,
+            761,
+            781,
+            801,
+            821,
+            841,
+            861,
+            881,
+            901,
+            921,
+            941,
+            961,
+            981
+          ]
+        },
+        {
+          "channel": 1110,
+          "active_in_meta": true,
+          "timesteps": [
+            0,
+            1,
+            21,
+            41,
+            61,
+            81,
+            101,
+            121,
+            141,
+            161,
+            181,
+            201,
+            221,
+            241,
+            261,
+            281,
+            301,
+            321,
+            341,
+            361,
+            381,
+            401,
+            421,
+            441,
+            461,
+            481,
+            501,
+            521,
+            541,
+            561,
+            581,
+            601,
+            621,
+            641,
+            661,
+            681,
+            701,
+            721,
+            741,
+            761,
+            781,
+            801,
+            821,
+            841,
+            861,
+            881,
+            901,
+            921,
+            941,
+            961,
+            981
+          ]
+        },
+        {
+          "channel": 14467,
+          "active_in_meta": true,
+          "timesteps": [
+            0,
+            1,
+            21,
+            41,
+            61,
+            81,
+            101,
+            121,
+            141,
+            161,
+            181,
+            201,
+            221,
+            241,
+            261,
+            281,
+            301,
+            321,
+            341,
+            361,
+            381,
+            401,
+            421,
+            441,
+            461,
+            481,
+            501,
+            521,
+            541,
+            561,
+            581,
+            601,
+            621,
+            641,
+            661,
+            681,
+            701,
+            721,
+            741,
+            761,
+            781,
+            801,
+            821,
+            841,
+            861,
+            881,
+            901,
+            921,
+            941,
+            961,
+            981
+          ]
+        },
+        {
+          "channel": 16495,
+          "active_in_meta": true,
+          "timesteps": [
+            0,
+            1,
+            21,
+            41,
+            61,
+            81,
+            101,
+            121,
+            141,
+            161,
+            181,
+            201,
+            221,
+            241,
+            261,
+            281,
+            301,
+            321,
+            341,
+            361,
+            381,
+            401,
+            421,
+            441,
+            461,
+            481,
+            501,
+            521,
+            541,
+            561,
+            581,
+            601,
+            621,
+            641,
+            651,
+            661,
+            681,
+            701,
+            721,
+            741,
+            761,
+            781,
+            801,
+            821,
+            841,
+            861,
+            881,
+            901,
+            921,
+            941,
+            961,
+            981
+          ]
+        }
+      ]
+    }
+  },
+  "watchdog_dry_run": {
+    "passed": true,
+    "stdout_tail": [
+      "[2026-11-14 02:52:57] [WARN] System idle (15/15 min): GPU < 5%, no fresh heartbeat, no active SSH/transfer.",
+      "[2026-11-14 02:52:57] [CRITICAL] Idle threshold (15 min) reached. Executing poweroff sequence.",
+      "[2026-11-14 02:53:05] [CRITICAL] [DRY-RUN] Would execute poweroff now (idle_counter=15/15)."
+    ]
+  },
+  "status": "PASSED"
+}

@@ -1,0 +1,6 @@
+- stage=plots
+- infrastructure=brev
+- experiment_name=stage1_baseline
+- stages.plots.timestep_analysis_results_dir=stage1_baseline/Stage.timestep_analysis/2026-11-14/02-23-24
+- stages.plots.channels=[144,618,632,395,594]
+- stages.plots.channels_sae=[5081,13272,1110,14467,16495]

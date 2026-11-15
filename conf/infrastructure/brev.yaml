@@ -1,0 +1,40 @@
+# @package _global_
+defaults:
+  - override /hydra/launcher: submitit_local
+  - _self_
+
+infrastructure_name: "brev"
+
+data_root: "${oc.env:BREV_DATA_ROOT,/home/ubuntu/workspace/data}"
+
+fabric:
+  accelerator: "cuda"
+  strategy: "auto"
+  devices: "auto"
+
+stages:
+  capture:
+    num_images_per_prompt: 5
+    batch_size: 4
+    num_workers: 4
+    log_every_n_steps: 10
+
+brev:
+  profile: "a100"
+  instance_name: "flux2-interpretability"
+  persistent_disk_gb: 250
+  stoppable: true
+  auto_stop_on_finish: true
+  idle_timeout_min: 15
+  remote_user: "ubuntu"
+  remote_host: null
+  remote_workspace_root: "/home/ubuntu/workspace"
+  remote_repo_dir: "/home/ubuntu/workspace/diffusion-deep-dream-research"
+  remote_venv: "/home/ubuntu/.venv"
+
+hydra:
+  launcher:
+    timeout_min: 240
+    cpus_per_task: 8
+    gpus_per_node: 1
+    tasks_per_node: 1

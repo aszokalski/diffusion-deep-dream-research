@@ -1,0 +1,10 @@
+{
+    "step": 99,
+    "activation": 13.9453125,
+    "penalties": {
+        "TotalVariationPenalty": 0.6589243412017822,
+        "RangePenalty": 0.0013042024802416563,
+        "MomentPenalty": 0.0
+    },
+    "total_loss": -13.285083770751953
+}

@@ -20,6 +20,7 @@ from diffusion_deep_dream_research.config.config_schema import (
     Stage,
     TimestepAnalysisStageConfig,
 )
+from diffusion_deep_dream_research.utils.heartbeat import HeartbeatReporter
 
 
 def get_random_example(
@@ -60,6 +61,7 @@ def generate_plots(
     timesteps_analysis_results_abs_path: Path,
     project_root: Path,
     sae: bool,
+    heartbeat: Optional[HeartbeatReporter] = None,
 ) -> None:
     suffix = "_sae" if sae else ""
     pkl_filename = f"frequency_in_top_k_sorted_timesteps_max_activation{suffix}.pkl"
@@ -88,9 +90,21 @@ def generate_plots(
 
     active_channels = []
 
+    if not sae and stage_config.channels is not None:
+        channel_indices = stage_config.channels
+    elif sae and stage_config.channels_sae is not None:
+        channel_indices = stage_config.channels_sae
+    else:
+        channel_indices = range(n_channels)
+
     for channel_idx in tqdm(
-        range(n_channels), desc="Generating GIFs", mininterval=10.0, ascii=True, ncols=80
+        channel_indices, desc="Generating GIFs", mininterval=10.0, ascii=True, ncols=80
     ):
+        if heartbeat is not None:
+            heartbeat.touch(note=f"plots:sae={sae}:ch_{channel_idx}")
+        if channel_idx < 0 or channel_idx >= n_channels:
+            logger.warning(f"Skipping out-of-range channel {channel_idx} (n_channels={n_channels}).")
+            continue
         channel_name = f"channel_{channel_idx:04d}"
 
         if np.sum(frequency_in_top_k[channel_idx]) == 0:
@@ -251,6 +265,7 @@ def run_plots(config: ExperimentConfig):
         TimestepAnalysisStageConfig, config.stages[Stage.timestep_analysis]
     )
     use_sae = config.use_sae
+    heartbeat = HeartbeatReporter.from_config(config)
 
     timesteps_analysis_results_abs_path = (
         config.outputs_dir / stage_config.timestep_analysis_results_dir
@@ -264,6 +279,7 @@ def run_plots(config: ExperimentConfig):
         timesteps_analysis_results_abs_path=timesteps_analysis_results_abs_path,
         project_root=config.project_root,
         sae=False,
+        heartbeat=heartbeat,
     )
 
     if use_sae:
@@ -273,4 +289,5 @@ def run_plots(config: ExperimentConfig):
             timesteps_analysis_results_abs_path=timesteps_analysis_results_abs_path,
             project_root=config.project_root,
             sae=True,
+            heartbeat=heartbeat,
         )

@@ -1,0 +1,212 @@
+project_name: diffusion-deep-dream-research
+experiment_name: stage1_baseline
+infrastructure_name: brev
+project_root: !!python/object/apply:pathlib.PosixPath
+- /
+- home
+- ubuntu
+- workspace
+- diffusion-deep-dream-research
+data_root: ${oc.env:BREV_DATA_ROOT,/home/ubuntu/workspace/data}
+assets_dir: ${data_root}/assets
+outputs_dir: ${data_root}/outputs
+models:
+  stable_diffusion_v_1_4:
+    name: stable-diffusion-v1-4
+    source_type: huggingface
+    url: CompVis/stable-diffusion-v1-4
+    path: ${assets_dir}/${.name}
+    asset_type: model
+  saeuron:
+    name: saeuron
+    source_type: huggingface
+    url: bcywinski/SAeUron
+    path: ${assets_dir}/${.name}
+    asset_type: model
+  style50:
+    name: style50
+    source_type: gdrive
+    url: https://drive.google.com/drive/folders/18x40pLBcfNFyxBWZBGncTjqJTs_75SLx?usp=share_link
+    path: ${assets_dir}/${.name}
+    asset_type: model
+datasets:
+  unlearn_canvas:
+    name: UnlearnCanvasMetadata.jsonl
+    source_type: gdrive
+    url: https://drive.google.com/file/d/1KpwY0uZ2tmGR7UZQ1Y2h3LW3UgkaFJtC/view?usp=share_link
+    path: ${assets_dir}/${.name}
+    asset_type: dataset
+stages:
+  provision:
+    name: provision
+  capture:
+    name: capture
+    prompt_dataset: ${datasets.unlearn_canvas}
+    num_images_per_prompt: 5
+    batch_size: 4
+    num_workers: 4
+    log_every_n_steps: 10
+    dev_n_prompts: null
+  timestep_analysis:
+    name: timestep_analysis
+    capture_results_dir: !!python/object/apply:pathlib.PosixPath
+    - e0
+    - Stage.capture
+    - multirun
+    - '2026-01-05'
+    - 19-45-02
+    - '0'
+    top_k: 20
+    total_timesteps: 1000
+    peak_threshold: 0.0
+    peak_separation: 100
+    top_peak_count: 3
+  plots:
+    name: plots
+    timestep_analysis_results_dir: !!python/object/apply:pathlib.PosixPath
+    - stage1_baseline
+    - Stage.timestep_analysis
+    - '2026-11-14'
+    - 02-23-24
+    frame_duration: 2.0
+    channels:
+    - 144
+    - 618
+    - 632
+    - 395
+    - 594
+    channels_sae:
+    - 5081
+    - 13272
+    - 1110
+    - 14467
+    - 16495
+  prior:
+    name: prior
+    timestep_analysis_results_dir: !!python/object/apply:pathlib.PosixPath
+    - e0
+    - Stage.timestep_analysis
+    - multirun
+    - '2026-01-17'
+    - 00-01-22
+    - '0'
+    start_channel: null
+    end_channel: null
+    channels: null
+    channels_sae: null
+    timesteps: active_timesteps
+    n_results: 5
+    seeds:
+    - 1024
+    - 1111
+    - 4359
+    - 3248
+    - 1026
+    steer_strength_scale: 50.0
+    steer_strength_scale_sae: 500.0
+    log_every_n_steps: 10
+  deep_dream:
+    name: deep_dream
+    timestep_analysis_results_dir: !!python/object/apply:pathlib.PosixPath
+    - e0
+    - Stage.timestep_analysis
+    - multirun
+    - '2026-01-17'
+    - 00-01-22
+    - '0'
+    prior_results_dir: !!python/object/apply:pathlib.PosixPath
+    - full_prior_generation
+    - Stage.prior
+    - multirun
+    - '2026-01-16'
+    - 03-52-03
+    - '0'
+    start_channel: null
+    end_channel: null
+    channels: null
+    channels_sae: null
+    timesteps:
+    - 0
+    - activity_peaks
+    use_just_one_timestep: false
+    see_through_schedule_noise: true
+    use_prior: true
+    total_variation_penalty_weight: 0.5
+    total_variation_penalty_weight_sae: 0.0
+    range_penalty_weight: 0.5
+    range_penalty_weight_sae: null
+    range_penalty_threshold: 3.0
+    moment_penalty_weight: 0.0
+    moment_penalty_weight_sae: 0.5
+    gradient_smoothing_sigma_start: 0.5
+    gradient_smoothing_sigma_end: 0.0
+    gradient_smoothing_sigma_start_sae: 0.0
+    gradient_smoothing_sigma_end_sae: null
+    gradient_smoothing_kernel_size: 9
+    use_gradient_spectral_filtering: true
+    use_gradient_spectral_filtering_sae: null
+    jitter_max: 1
+    jitter_max_sae: null
+    rotate_max: 5.0
+    rotate_max_sae: null
+    scale_max: 1.1
+    scale_max_sae: null
+    num_steps: 100
+    num_steps_sae: null
+    learning_rate: 0.05
+    learning_rate_sae: null
+    seeds:
+    - 1024
+    - 1111
+    - 4359
+    - 3248
+    - 1026
+    n_results: 5
+    log_every_n_steps: 10
+    intermediate_opt_results_every_n_steps: 10
+  representation:
+    name: representation
+    timestep_analysis_results_dir: !!python/object/apply:pathlib.PosixPath
+    - e0
+    - Stage.timestep_analysis
+    - multirun
+    - '2026-01-17'
+    - 00-01-22
+    - '0'
+    prior_results_dir: !!python/object/apply:pathlib.PosixPath
+    - full_prior_generation
+    - Stage.prior
+    - multirun
+    - '2026-01-16'
+    - 03-52-03
+    - '0'
+    deep_dream_results_dir_noise: !!python/object/apply:pathlib.PosixPath
+    - full_deep_dream
+    - Stage.deep_dream
+    - multirun
+    - '2026-01-25'
+    - 16-48-26
+    - '0'
+    deep_dream_results_dir_no_noise: null
+fabric:
+  accelerator: cuda
+  strategy: auto
+  devices: auto
+brev:
+  profile: a100
+  instance_name: flux2-interpretability
+  persistent_disk_gb: 250
+  stoppable: true
+  auto_stop_on_finish: true
+  idle_timeout_min: 15
+  remote_user: ubuntu
+  remote_host: null
+  remote_workspace_root: /home/ubuntu/workspace
+  remote_repo_dir: /home/ubuntu/workspace/diffusion-deep-dream-research
+  remote_venv: /home/ubuntu/.venv
+model_to_analyse: ${models.style50}
+target_layer_name: up_blocks.1.attentions.1
+sae: ${models.saeuron}
+use_sae: true
+stage: plots
+stage_config: ${stages.${stage}}

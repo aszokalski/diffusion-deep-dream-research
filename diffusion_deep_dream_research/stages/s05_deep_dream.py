@@ -2,7 +2,7 @@ import datetime
 import json
 from pathlib import Path
 import time
-from typing import Any, Dict, cast
+from typing import Any, Dict, Optional, cast
 
 from diffusers import StableDiffusionPipeline
 from lightning import Fabric
@@ -39,6 +39,7 @@ from diffusion_deep_dream_research.core.regularisation.penalties.total_variation
     TotalVariationPenalty,
 )
 from diffusion_deep_dream_research.utils.config_utils import resolve_sae_config
+from diffusion_deep_dream_research.utils.heartbeat import HeartbeatReporter
 from diffusion_deep_dream_research.utils.logging import setup_distributed_logging
 from diffusion_deep_dream_research.utils.prior_results_reading_utils import get_prior_results
 from diffusion_deep_dream_research.utils.torch_utils import (
@@ -56,6 +57,7 @@ def generate_deep_dreams_for_channel_timestep(
     activation_type: CaptureHook.ActivationType,
     priors: torch.Tensor,
     output_dir: Path,
+    heartbeat: Optional[HeartbeatReporter] = None,
 ) -> torch.Tensor:
     latents = priors.detach().clone().float()
     latents.requires_grad_(True)
@@ -155,6 +157,9 @@ def generate_deep_dreams_for_channel_timestep(
             scaler.step(optimizer)
             scaler.update()
 
+        if heartbeat is not None:
+            heartbeat.touch(note=f"deep_dream:ch_{channel}:ts_{timestep}:step_{step}")
+
     logger.info(f"Done generating deep dream for channel {channel}, timestep {timestep}.")
 
     return latents, step_stats
@@ -168,6 +173,7 @@ def generate_deep_dreams(
     prior_results_abs_path: Path,
     sae: bool,
     fabric: Fabric,
+    heartbeat: Optional[HeartbeatReporter] = None,
 ):
     logger.info(f"Starting generate_deep_dreams (SAE={sae})...")
 
@@ -347,6 +353,7 @@ def generate_deep_dreams(
                     activation_type=activation_type,
                     priors=priors,
                     output_dir=timestep_path,
+                    heartbeat=heartbeat,
                 )
 
                 # Final Save
@@ -402,10 +409,15 @@ def generate_deep_dreams(
 
 def run_deep_dream(config: ExperimentConfig):
     logger.info("Starting Fabric...")
-    fabric = Fabric(accelerator=config.fabric.accelerator, devices="auto", strategy="ddp")
+    fabric = Fabric(
+        accelerator=config.fabric.accelerator,
+        devices=config.fabric.devices,
+        strategy=config.fabric.strategy,
+    )
     fabric.launch()
 
     setup_distributed_logging(fabric.global_rank)
+    heartbeat = HeartbeatReporter.from_config(config)
     logger.info(
         f"Fabric launched. Global Rank: {fabric.global_rank}, World Size: {fabric.world_size}"
     )
@@ -437,6 +449,7 @@ def run_deep_dream(config: ExperimentConfig):
             prior_results_abs_path=prior_results_abs_path,
             sae=False,
             fabric=fabric,
+            heartbeat=heartbeat,
         )
 
         if use_sae:
@@ -447,6 +460,7 @@ def run_deep_dream(config: ExperimentConfig):
                 prior_results_abs_path=prior_results_abs_path,
                 sae=True,
                 fabric=fabric,
+                heartbeat=heartbeat,
             )
     except Exception as e:
         logger.exception(f"Fatal error in run_deep_dream: {e}")

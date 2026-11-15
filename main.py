@@ -21,6 +21,7 @@ from diffusion_deep_dream_research.stages.s03_plots import run_plots
 from diffusion_deep_dream_research.stages.s04_prior import run_prior
 from diffusion_deep_dream_research.stages.s05_deep_dream import run_deep_dream
 from diffusion_deep_dream_research.stages.s06_representation import run_representation
+from diffusion_deep_dream_research.utils.heartbeat import HeartbeatReporter
 from diffusion_deep_dream_research.utils.logging import setup_distributed_logging
 
 register_configs()
@@ -51,13 +52,16 @@ def main(cfg: ExperimentConfig) -> None:
         logger.info(f"Submitit Job Environment: {env}")
 
     config: ExperimentConfig = OmegaConf.to_object(cfg)
+    heartbeat = HeartbeatReporter.from_config(config)
     logger.info(f"Running with config: {OmegaConf.to_yaml(cfg)}")
     logger.info(f"Executing stage: {config.stage}...")
 
     try:
-        stages[config.stage](config)
+        with heartbeat.guard(str(config.stage)):
+            stages[config.stage](config)
     except BaseException:
         traceback.print_exc(file=sys.stderr)
+        raise
     finally:
         sys.stdout.flush()
         sys.stderr.flush()

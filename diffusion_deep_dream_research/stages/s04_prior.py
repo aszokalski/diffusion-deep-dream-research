@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import pickle
 import time
-from typing import cast
+from typing import Optional, cast
 
 from diffusers import StableDiffusionPipeline  # pyright: ignore[reportPrivateImportUsage]
 from lightning import Fabric
@@ -22,6 +22,7 @@ from diffusion_deep_dream_research.config.config_schema import (
 )
 from diffusion_deep_dream_research.core.data.index_dataset import IndexDataset
 from diffusion_deep_dream_research.core.model.hooked_model_wrapper import HookedModelWrapper
+from diffusion_deep_dream_research.utils.heartbeat import HeartbeatReporter
 from diffusion_deep_dream_research.utils.logging import setup_distributed_logging
 from diffusion_deep_dream_research.utils.torch_utils import get_dtype
 
@@ -32,7 +33,8 @@ def generate_priors(
         stage_config: PriorStageConfig,
         timesteps_analysis_results_abs_path: Path,
         sae: bool,
-        fabric: Fabric
+        fabric: Fabric,
+        heartbeat: Optional[HeartbeatReporter] = None,
 ):
     # Model setup
     dtype = get_dtype()
@@ -87,7 +89,14 @@ def generate_priors(
 
     # This is a workaround which allows to run this distributed across multiple GPUs
 
-    channels_dataset = IndexDataset(start_channel, end_channel + 1)
+    if not sae and stage_config.channels is not None:
+        logger.info(f"Using explicit channel list: {stage_config.channels}")
+        channels_dataset = IndexDataset(stage_config.channels)
+    elif sae and stage_config.channels_sae is not None:
+        logger.info(f"Using explicit SAE channel list: {stage_config.channels_sae}")
+        channels_dataset = IndexDataset(stage_config.channels_sae)
+    else:
+        channels_dataset = IndexDataset(start_channel, end_channel + 1)
     data_loader = DataLoader(channels_dataset, batch_size=1, shuffle=False, collate_fn=lambda x: x)
     data_loader = fabric.setup_dataloaders(data_loader)
 
@@ -111,6 +120,8 @@ def generate_priors(
 
             done_marker = channel_path / ".done"
             if done_marker.exists():
+                if heartbeat is not None:
+                    heartbeat.touch(note=f"prior:sae={sae}:skip_ch_{channel}")
                 logger.info(f"Rank {fabric.global_rank}: Channel {channel} already processed. Skipping.")
                 continue
 
@@ -171,6 +182,8 @@ def generate_priors(
                 logger.info(f"Rank {fabric.global_rank}: Processed {batches_processed}/{len(channels_dataset)} channels. ETA: {eta_str}")
 
             done_marker.touch()
+            if heartbeat is not None:
+                heartbeat.touch(note=f"prior:sae={sae}:ch_{channel}")
 
     logger.info(f"Rank {fabric.global_rank}: Done! (sae: {sae})")
     fabric.barrier()
@@ -180,12 +193,13 @@ def run_prior(config: ExperimentConfig):
     logger.info("Starting Fabric...")
     fabric = Fabric(
         accelerator=config.fabric.accelerator,
-        devices="auto",
-        strategy="ddp"
+        devices=config.fabric.devices,
+        strategy=config.fabric.strategy,
     )
     fabric.launch()
 
     setup_distributed_logging(fabric.global_rank)
+    heartbeat = HeartbeatReporter.from_config(config)
 
     stage_config = cast(PriorStageConfig, config.stage_config)
     use_sae = config.use_sae
@@ -197,7 +211,8 @@ def run_prior(config: ExperimentConfig):
         stage_config=stage_config,
         timesteps_analysis_results_abs_path=timesteps_analysis_results_abs_path,
         sae=False,
-        fabric=fabric
+        fabric=fabric,
+        heartbeat=heartbeat,
     )
 
     if use_sae:
@@ -206,7 +221,8 @@ def run_prior(config: ExperimentConfig):
             stage_config=stage_config,
             timesteps_analysis_results_abs_path=timesteps_analysis_results_abs_path,
             sae=True,
-            fabric=fabric
+            fabric=fabric,
+            heartbeat=heartbeat,
         )
 
     logger.info("Done!")

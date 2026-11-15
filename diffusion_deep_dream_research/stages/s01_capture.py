@@ -15,6 +15,7 @@ from torch.utils.data import DataLoader
 from diffusion_deep_dream_research.config.config_schema import CaptureStageConfig, ExperimentConfig
 from diffusion_deep_dream_research.core.data.unique_prompt_dataset import UniquePromptDataset
 from diffusion_deep_dream_research.core.model.hooked_model_wrapper import HookedModelWrapper
+from diffusion_deep_dream_research.utils.heartbeat import HeartbeatReporter
 from diffusion_deep_dream_research.utils.logging import setup_distributed_logging
 from diffusion_deep_dream_research.utils.torch_utils import get_dtype
 
@@ -23,12 +24,13 @@ def run_capture(config: ExperimentConfig):
     logger.info("Starting Fabric...")
     fabric = Fabric(
         accelerator=config.fabric.accelerator,
-        devices="auto",
-        strategy="ddp"
+        devices=config.fabric.devices,
+        strategy=config.fabric.strategy,
     )
     fabric.launch()
 
     setup_distributed_logging(fabric.global_rank)
+    heartbeat = HeartbeatReporter.from_config(config)
 
     stage_conf = cast(CaptureStageConfig, config.stage_config)
 
@@ -103,6 +105,7 @@ def run_capture(config: ExperimentConfig):
             done_marker = batch_dir / ".done"
 
             if done_marker.exists():
+                heartbeat.touch(note=f"capture:skip_batch_{i}")
                 if i % stage_conf.log_every_n_steps == 0:
                     logger.info(f"Rank {fabric.global_rank}: Batch {i} already completed. Skipping.")
                 continue
@@ -122,7 +125,7 @@ def run_capture(config: ExperimentConfig):
             # result.images: Tensor -> [prompt_1_image_1, prompt_1_image_2, ...]
 
             prompts_repeated = [p for p in prompts for _ in range(stage_conf.num_images_per_prompt)]
-            with open(batch_dir / f"prompts.json", "w") as f:
+            with open(batch_dir / "prompts.json", "w") as f:
                 json.dump(prompts_repeated, f)
 
             images_save_path = batch_dir / "generated_images"
@@ -142,6 +145,7 @@ def run_capture(config: ExperimentConfig):
 
 
             done_marker.touch()
+            heartbeat.touch(note=f"capture:batch_{i}")
 
             if i % stage_conf.log_every_n_steps == 0:
                 current_time = time.time()
