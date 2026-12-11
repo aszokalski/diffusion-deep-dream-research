@@ -1,0 +1,116 @@
+{
+  "status": "PASSED",
+  "experiment_name": "stage2_evolution_dry_run",
+  "data_root": "/home/ubuntu/workspace/data",
+  "dry_run": true,
+  "duration_sec": 142.76,
+  "durations_sec": {
+    "evolution": 142.76
+  },
+  "timestep_analysis_dir": "stage1_baseline/Stage.timestep_analysis/2026-11-14/02-23-24",
+  "evolution_dir": "stage2_evolution_dry_run/Stage.evolution/2026-12-11/08-24-04",
+  "evaluator_backend": "tiered_t2",
+  "pareto_front_size": 4,
+  "total_evaluations": 8,
+  "knee_point": {
+    "individual_id": 3,
+    "generation": 0,
+    "rank": 0,
+    "crowding_distance": Infinity,
+    "objectives": [
+      -0.900499552488327,
+      88.5,
+      -0.07613635063171387
+    ],
+    "interpretability_score": 0.900499552488327,
+    "compute_cost": 88.5,
+    "diversity_score": 0.07613635063171387,
+    "genome": {
+      "steer_strength_scale_sae": 1260.7063052810956,
+      "steer_timesteps_mode": "all_timesteps",
+      "prior_guidance_scale": 9.094345906754713,
+      "prior_num_inference_steps": 17,
+      "learning_rate": 0.002159198459173818,
+      "num_steps": 80,
+      "jitter_max": 5,
+      "rotate_max": 10.860635326654364,
+      "scale_max": 1.1940879440741932,
+      "use_gradient_spectral_filtering": true,
+      "gradient_smoothing_sigma_start": 1.8881004407095792,
+      "gradient_smoothing_sigma_end": 0.060803637100284025,
+      "total_variation_penalty_weight": 1.8373272670019618,
+      "range_penalty_weight": 1.9067920426952676
+    },
+    "stage_overrides": {
+      "prior": {
+        "timesteps": "all_timesteps",
+        "guidance_scale": 9.094345906754713,
+        "num_inference_steps": 15,
+        "steer_strength_scale_sae": 1260.7063052810956
+      },
+      "deep_dream": {
+        "learning_rate": 0.002159198459173818,
+        "num_steps": 12,
+        "jitter_max": 5,
+        "rotate_max": 10.860635326654364,
+        "scale_max": 1.1940879440741932,
+        "use_gradient_spectral_filtering": true,
+        "gradient_smoothing_sigma_start": 1.8881004407095792,
+        "gradient_smoothing_sigma_end": 0.060803637100284025,
+        "total_variation_penalty_weight": 1.8373272670019618,
+        "range_penalty_weight": 1.9067920426952676
+      }
+    },
+    "metadata": {
+      "mean_interpretability": 0.900499552488327,
+      "compute_cost": 88.5,
+      "mean_diversity": 0.07613635063171387,
+      "tier1_pass_rate": 1.0,
+      "tier2_pass_rate": 1.0,
+      "mean_spectral_score": 0.8459833264350891,
+      "mean_dinov2_coherence": 0.9238636493682861,
+      "effective_prior_steps": 15,
+      "effective_deep_dream_steps": 12,
+      "eval_duration_sec": 2.06,
+      "per_channel": {
+        "5081": [
+          {
+            "timestep": 291,
+            "score": 0.9776180893182754,
+            "tier_reached": 2,
+            "passed_tier_1": true,
+            "passed_tier_2": true,
+            "spectral_score": 0.9787879884243011,
+            "high_freq_ratio": 0.005303002893924713,
+            "tv_ratio": 0.05126785486936569,
+            "dinov2_coherence": 0.9771167039871216,
+            "had_non_finite_latents": false,
+            "final_activation": 14.234375,
+            "final_total_loss": 68.77066040039062
+          }
+        ],
+        "1110": [
+          {
+            "timestep": 941,
+            "score": 0.8233810156583785,
+            "tier_reached": 2,
+            "passed_tier_1": true,
+            "passed_tier_2": true,
+            "spectral_score": 0.7131786644458771,
+            "high_freq_ratio": 0.07170533388853073,
+            "tv_ratio": 0.10533876717090607,
+            "dinov2_coherence": 0.8706105947494507,
+            "had_non_finite_latents": false,
+            "final_activation": 3.205078125,
+            "final_total_loss": 2.063554286956787
+          }
+        ]
+      }
+    }
+  },
+  "hypervolume_by_generation": [
+    40.53478882143382,
+    49.32573854825512
+  ],
+  "pareto_images_count": 10
+}

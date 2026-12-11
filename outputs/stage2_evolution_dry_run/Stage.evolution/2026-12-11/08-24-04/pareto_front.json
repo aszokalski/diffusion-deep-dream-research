@@ -1,0 +1,294 @@
+[
+  {
+    "genome": {
+      "steer_strength_scale_sae": 1260.7063052810956,
+      "steer_timesteps_mode": "all_timesteps",
+      "prior_guidance_scale": 9.094345906754713,
+      "prior_num_inference_steps": 17,
+      "learning_rate": 0.002159198459173818,
+      "num_steps": 80,
+      "jitter_max": 5,
+      "rotate_max": 10.860635326654364,
+      "scale_max": 1.1940879440741932,
+      "use_gradient_spectral_filtering": true,
+      "gradient_smoothing_sigma_start": 1.8881004407095792,
+      "gradient_smoothing_sigma_end": 0.060803637100284025,
+      "total_variation_penalty_weight": 1.8373272670019618,
+      "range_penalty_weight": 1.9067920426952676
+    },
+    "objectives": [
+      -0.900499552488327,
+      88.5,
+      -0.07613635063171387
+    ],
+    "generation": 0,
+    "individual_id": 3,
+    "rank": 0,
+    "crowding_distance": Infinity,
+    "metadata": {
+      "mean_interpretability": 0.900499552488327,
+      "compute_cost": 88.5,
+      "mean_diversity": 0.07613635063171387,
+      "tier1_pass_rate": 1.0,
+      "tier2_pass_rate": 1.0,
+      "mean_spectral_score": 0.8459833264350891,
+      "mean_dinov2_coherence": 0.9238636493682861,
+      "effective_prior_steps": 15,
+      "effective_deep_dream_steps": 12,
+      "eval_duration_sec": 2.06,
+      "per_channel": {
+        "5081": [
+          {
+            "timestep": 291,
+            "score": 0.9776180893182754,
+            "tier_reached": 2,
+            "passed_tier_1": true,
+            "passed_tier_2": true,
+            "spectral_score": 0.9787879884243011,
+            "high_freq_ratio": 0.005303002893924713,
+            "tv_ratio": 0.05126785486936569,
+            "dinov2_coherence": 0.9771167039871216,
+            "had_non_finite_latents": false,
+            "final_activation": 14.234375,
+            "final_total_loss": 68.77066040039062
+          }
+        ],
+        "1110": [
+          {
+            "timestep": 941,
+            "score": 0.8233810156583785,
+            "tier_reached": 2,
+            "passed_tier_1": true,
+            "passed_tier_2": true,
+            "spectral_score": 0.7131786644458771,
+            "high_freq_ratio": 0.07170533388853073,
+            "tv_ratio": 0.10533876717090607,
+            "dinov2_coherence": 0.8706105947494507,
+            "had_non_finite_latents": false,
+            "final_activation": 3.205078125,
+            "final_total_loss": 2.063554286956787
+          }
+        ]
+      }
+    }
+  },
+  {
+    "genome": {
+      "steer_strength_scale_sae": 1703.8380936626825,
+      "steer_timesteps_mode": "activity_peaks",
+      "prior_guidance_scale": 13.27229506453784,
+      "prior_num_inference_steps": 47,
+      "learning_rate": 0.005837396682130113,
+      "num_steps": 175,
+      "jitter_max": 8,
+      "rotate_max": 2.6264186933062694,
+      "scale_max": 1.2491570348463483,
+      "use_gradient_spectral_filtering": true,
+      "gradient_smoothing_sigma_start": 0.4511435531252219,
+      "gradient_smoothing_sigma_end": 0.17294229366713093,
+      "total_variation_penalty_weight": 1.7378926383240638,
+      "range_penalty_weight": 0.43864602175801376
+    },
+    "objectives": [
+      -0.8656482316553592,
+      198.5,
+      -0.1211678683757782
+    ],
+    "generation": 0,
+    "individual_id": 1,
+    "rank": 0,
+    "crowding_distance": 1.6745933496068575,
+    "metadata": {
+      "mean_interpretability": 0.8656482316553592,
+      "compute_cost": 198.5,
+      "mean_diversity": 0.1211678683757782,
+      "tier1_pass_rate": 1.0,
+      "tier2_pass_rate": 1.0,
+      "mean_spectral_score": 0.83488579839468,
+      "mean_dinov2_coherence": 0.8788321316242218,
+      "effective_prior_steps": 15,
+      "effective_deep_dream_steps": 12,
+      "eval_duration_sec": 2.058,
+      "per_channel": {
+        "5081": [
+          {
+            "timestep": 291,
+            "score": 0.9354943886399268,
+            "tier_reached": 2,
+            "passed_tier_1": true,
+            "passed_tier_2": true,
+            "spectral_score": 0.9534326642751694,
+            "high_freq_ratio": 0.011641833931207657,
+            "tv_ratio": 0.08044584840536118,
+            "dinov2_coherence": 0.927806556224823,
+            "had_non_finite_latents": false,
+            "final_activation": 6.828125,
+            "final_total_loss": 2.4865946769714355
+          }
+        ],
+        "1110": [
+          {
+            "timestep": 941,
+            "score": 0.7958020746707916,
+            "tier_reached": 2,
+            "passed_tier_1": true,
+            "passed_tier_2": true,
+            "spectral_score": 0.7163389325141907,
+            "high_freq_ratio": 0.07091526687145233,
+            "tv_ratio": 0.1122167706489563,
+            "dinov2_coherence": 0.8298577070236206,
+            "had_non_finite_latents": false,
+            "final_activation": 4.9921875,
+            "final_total_loss": -1.819695234298706
+          }
+        ]
+      }
+    }
+  },
+  {
+    "genome": {
+      "steer_strength_scale_sae": 78.82543076554249,
+      "steer_timesteps_mode": "all_timesteps",
+      "prior_guidance_scale": 13.99054646377062,
+      "prior_num_inference_steps": 22,
+      "learning_rate": 0.0015827171954493405,
+      "num_steps": 146,
+      "jitter_max": 2,
+      "rotate_max": 0.21881854642080534,
+      "scale_max": 1.1862672915764332,
+      "use_gradient_spectral_filtering": true,
+      "gradient_smoothing_sigma_start": 1.5245385373875586,
+      "gradient_smoothing_sigma_end": 0.12891288714024904,
+      "total_variation_penalty_weight": 1.2816898501990763,
+      "range_penalty_weight": 2.024747164759578
+    },
+    "objectives": [
+      -0.7334001496434212,
+      157.0,
+      -0.2294708490371704
+    ],
+    "generation": 0,
+    "individual_id": 2,
+    "rank": 0,
+    "crowding_distance": 1.968650239157876,
+    "metadata": {
+      "mean_interpretability": 0.7334001496434212,
+      "compute_cost": 157.0,
+      "mean_diversity": 0.2294708490371704,
+      "tier1_pass_rate": 1.0,
+      "tier2_pass_rate": 1.0,
+      "mean_spectral_score": 0.6467658132314682,
+      "mean_dinov2_coherence": 0.7705291509628296,
+      "effective_prior_steps": 15,
+      "effective_deep_dream_steps": 12,
+      "eval_duration_sec": 2.057,
+      "per_channel": {
+        "5081": [
+          {
+            "timestep": 291,
+            "score": 0.7944809526205063,
+            "tier_reached": 2,
+            "passed_tier_1": true,
+            "passed_tier_2": true,
+            "spectral_score": 0.8892419040203094,
+            "high_freq_ratio": 0.027689523994922638,
+            "tv_ratio": 0.028920769691467285,
+            "dinov2_coherence": 0.7538691163063049,
+            "had_non_finite_latents": false,
+            "final_activation": 18.71875,
+            "final_total_loss": -17.68696403503418
+          }
+        ],
+        "1110": [
+          {
+            "timestep": 941,
+            "score": 0.672319346666336,
+            "tier_reached": 2,
+            "passed_tier_1": true,
+            "passed_tier_2": true,
+            "spectral_score": 0.40428972244262695,
+            "high_freq_ratio": 0.14892756938934326,
+            "tv_ratio": 0.12445420771837234,
+            "dinov2_coherence": 0.7871891856193542,
+            "had_non_finite_latents": false,
+            "final_activation": 4.125,
+            "final_total_loss": -2.1460635662078857
+          }
+        ]
+      }
+    }
+  },
+  {
+    "genome": {
+      "steer_strength_scale_sae": 249.21394722543235,
+      "steer_timesteps_mode": "activity_peaks",
+      "prior_guidance_scale": 13.208262569949357,
+      "prior_num_inference_steps": 38,
+      "learning_rate": 0.013033044944997036,
+      "num_steps": 226,
+      "jitter_max": 6,
+      "rotate_max": 0.0,
+      "scale_max": 1.217745919772929,
+      "use_gradient_spectral_filtering": true,
+      "gradient_smoothing_sigma_start": 0.34269398512975535,
+      "gradient_smoothing_sigma_end": 0.1939513947057384,
+      "total_variation_penalty_weight": 0.5303941753071224,
+      "range_penalty_weight": 0.653231613921919
+    },
+    "objectives": [
+      -0.687449237704277,
+      245.0,
+      -0.3512592315673828
+    ],
+    "generation": 1,
+    "individual_id": 7,
+    "rank": 0,
+    "crowding_distance": Infinity,
+    "metadata": {
+      "mean_interpretability": 0.687449237704277,
+      "compute_cost": 245.0,
+      "mean_diversity": 0.3512592315673828,
+      "tier1_pass_rate": 1.0,
+      "tier2_pass_rate": 0.5,
+      "mean_spectral_score": 0.77776899933815,
+      "mean_dinov2_coherence": 0.6487407684326172,
+      "effective_prior_steps": 15,
+      "effective_deep_dream_steps": 12,
+      "eval_duration_sec": 2.069,
+      "per_channel": {
+        "5081": [
+          {
+            "timestep": 291,
+            "score": 0.9052154839038848,
+            "tier_reached": 2,
+            "passed_tier_1": true,
+            "passed_tier_2": true,
+            "spectral_score": 0.8473019003868103,
+            "high_freq_ratio": 0.038174524903297424,
+            "tv_ratio": 0.09014786779880524,
+            "dinov2_coherence": 0.9300355911254883,
+            "had_non_finite_latents": false,
+            "final_activation": 1.392578125,
+            "final_total_loss": -0.09406024217605591
+          }
+        ],
+        "1110": [
+          {
+            "timestep": 941,
+            "score": 0.4696829915046692,
+            "tier_reached": 2,
+            "passed_tier_1": true,
+            "passed_tier_2": false,
+            "spectral_score": 0.7082360982894897,
+            "high_freq_ratio": 0.07294097542762756,
+            "tv_ratio": 0.08486393094062805,
+            "dinov2_coherence": 0.3674459457397461,
+            "had_non_finite_latents": false,
+            "final_activation": 5.19140625,
+            "final_total_loss": -4.288038730621338
+          }
+        ]
+      }
+    }
+  }
+]

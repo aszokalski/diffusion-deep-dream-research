@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 import sys
 import traceback
-from typing import Callable
+from typing import Any, Callable
 
 import hydra
 from loguru import logger
@@ -21,12 +21,13 @@ from diffusion_deep_dream_research.stages.s03_plots import run_plots
 from diffusion_deep_dream_research.stages.s04_prior import run_prior
 from diffusion_deep_dream_research.stages.s05_deep_dream import run_deep_dream
 from diffusion_deep_dream_research.stages.s06_representation import run_representation
+from diffusion_deep_dream_research.stages.s08_evolution import run_evolution
 from diffusion_deep_dream_research.utils.heartbeat import HeartbeatReporter
 from diffusion_deep_dream_research.utils.logging import setup_distributed_logging
 
 register_configs()
 
-stages: dict[Stage, Callable[[ExperimentConfig], None]] = {
+stages: dict[Stage, Callable[[ExperimentConfig], Any]] = {
     Stage.provision: run_provision,
     Stage.capture: run_capture,
     Stage.timestep_analysis: run_timestep_analysis,
@@ -34,6 +35,7 @@ stages: dict[Stage, Callable[[ExperimentConfig], None]] = {
     Stage.prior: run_prior,
     Stage.deep_dream: run_deep_dream,
     Stage.representation: run_representation,
+    Stage.evolution: run_evolution,
 }
 
 
@@ -66,8 +68,14 @@ def main(cfg: ExperimentConfig) -> None:
         sys.stdout.flush()
         sys.stderr.flush()
 
+    cwd = Path(os.getcwd())
+    try:
+        rel_dir = str(cwd.relative_to(Path(config.outputs_dir)))
+    except ValueError:
+        rel_dir = str(cwd)
+
     logger.info(
-        f"Done! Results at: \n [absolute] {Path(os.getcwd())} \n [relative to outputs] {Path(os.getcwd()).relative_to(config.outputs_dir)}"
+        f"Done! Results at: \n [absolute] {cwd} \n [relative to outputs] {rel_dir}"
     )
 
 

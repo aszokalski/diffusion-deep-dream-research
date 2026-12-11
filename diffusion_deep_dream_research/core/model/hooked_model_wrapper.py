@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import Callable, ContextManager, Literal, NamedTuple, Optional
+from typing import Any, Callable, ContextManager, Literal, NamedTuple, Optional
 
 from diffusers import DiffusionPipeline
 import numpy as np
@@ -165,6 +165,8 @@ class HookedModelWrapper(nn.Module):
         n_results: int = 1,
         seeds: Optional[list[int]] = None,
         output_type: Optional[Literal["pil", "latent"]] = "pil",
+        guidance_scale: float = 1.0,
+        num_inference_steps: Optional[int] = None,
     ) -> torch.Tensor:
         """
         Generates steered images by exciting `channel` with `strength`
@@ -176,8 +178,18 @@ class HookedModelWrapper(nn.Module):
         :param n_results: Number of results to generate.
         :param seeds: Seed for each result
         :param output_type: Latent or PIL image.
+        :param guidance_scale: Classifier-free guidance scale (default 1.0 preserves Stage 1).
+        :param num_inference_steps: Optional override for diffusion inference steps.
         :return: Steered images or latents [n_results]
         """
+        forward_kwargs: dict[str, Any] = {
+            "prompts": [""] * n_results,
+            "seeds": seeds,
+            "output_type": output_type,
+            "guidance_scale": guidance_scale,
+        }
+        if num_inference_steps is not None:
+            forward_kwargs["num_inference_steps"] = num_inference_steps
 
         with self.target_hook_context(
             self.steering_hook_factory.create(
@@ -186,9 +198,7 @@ class HookedModelWrapper(nn.Module):
                 timesteps=timesteps,
             )
         ):
-            return self(
-                prompts=[""] * n_results, seeds=seeds, output_type=output_type, guidance_scale=1.0
-            )
+            return self(**forward_kwargs)
 
     @torch.no_grad()
     def encode_images(self, images: torch.Tensor) -> torch.Tensor:

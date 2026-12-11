@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import pickle
 import time
-from typing import Optional, cast
+from typing import Optional, Sequence, cast
 
 from diffusers import StableDiffusionPipeline  # pyright: ignore[reportPrivateImportUsage]
 from lightning import Fabric
@@ -25,6 +25,68 @@ from diffusion_deep_dream_research.core.model.hooked_model_wrapper import Hooked
 from diffusion_deep_dream_research.utils.heartbeat import HeartbeatReporter
 from diffusion_deep_dream_research.utils.logging import setup_distributed_logging
 from diffusion_deep_dream_research.utils.torch_utils import get_dtype
+
+
+def remap_steering_schedule(
+    sorted_timesteps: Sequence[int],
+    max_activation_channel: Sequence[float] | np.ndarray,
+    target_timesteps: Sequence[int],
+    steer_strength: float,
+    active_scheduler_timesteps: Sequence[int],
+) -> tuple[dict[int, float], list[int]]:
+    """Map captured steering strengths and target timesteps onto the active scheduler's grid.
+
+    Guarantees every active scheduler timestep has a nearest-neighbor strength value (preventing
+    ``KeyError`` in ``SteeringHook`` when ``num_inference_steps`` differs from capture), while
+    preserving exact interval matches for Stage 1 parity and snapping isolated peaks or narrow
+    intervals to the nearest active scheduler timestep.
+    """
+    unique_sched = list(dict.fromkeys(int(t) for t in active_scheduler_timesteps))
+    if not unique_sched or len(sorted_timesteps) == 0:
+        return {}, []
+
+    sorted_arr = np.asarray(sorted_timesteps, dtype=np.int64)
+    max_act_arr = np.asarray(max_activation_channel, dtype=np.float64)
+    if sorted_arr.shape[0] != max_act_arr.shape[0]:
+        raise ValueError(
+            f"Length mismatch: sorted_timesteps ({sorted_arr.shape[0]}) != "
+            f"max_activation_channel ({max_act_arr.shape[0]})"
+        )
+
+    strength_map: dict[int, float] = {}
+    for t_sched in unique_sched:
+        nearest_idx = int(np.argmin(np.abs(sorted_arr - t_sched)))
+        strength_map[t_sched] = float(max_act_arr[nearest_idx]) * float(steer_strength)
+
+    sorted_targets = sorted({int(t) for t in target_timesteps})
+    if not sorted_targets:
+        return strength_map, []
+
+    runs: list[tuple[int, int]] = []
+    run_start = sorted_targets[0]
+    run_end = sorted_targets[0]
+    for t in sorted_targets[1:]:
+        if t == run_end + 1:
+            run_end = t
+        else:
+            runs.append((run_start, run_end))
+            run_start = t
+            run_end = t
+    runs.append((run_start, run_end))
+
+    sched_arr = np.asarray(unique_sched, dtype=np.int64)
+    selected_set: set[int] = set()
+    for start, end in runs:
+        in_run = [t for t in unique_sched if start <= t <= end]
+        if in_run:
+            selected_set.update(in_run)
+        else:
+            midpoint = 0.5 * (start + end)
+            nearest_sched_idx = int(np.argmin(np.abs(sched_arr - midpoint)))
+            selected_set.add(unique_sched[nearest_sched_idx])
+
+    remapped_timesteps = [t for t in unique_sched if t in selected_set]
+    return strength_map, remapped_timesteps
 
 
 def generate_priors(
@@ -72,15 +134,25 @@ def generate_priors(
     suffix = "_sae" if sae else ""
     pkl_filename = f"frequency_in_top_k_sorted_timesteps_max_activation{suffix}.pkl"
     active_timesteps_json_filename = f"active_timesteps{suffix}.json"
+    activity_peaks_json_filename = f"activity_peaks{suffix}.json"
 
     logger.info(f"Loading analysis data from {timesteps_analysis_results_abs_path}...")
 
     # Load Data
     with open(timesteps_analysis_results_abs_path / pkl_filename, "rb") as f:
-        _, sorted_timesteps, max_activation = pickle.load(f) # Could be done more efficiently
+        _, sorted_timesteps, max_activation = pickle.load(f)  # Could be done more efficiently
 
     with open(timesteps_analysis_results_abs_path / active_timesteps_json_filename, "r") as f:
-       active_timesteps = json.load(f) # channel -> list of timesteps
+        active_timesteps = json.load(f)  # channel -> list of timesteps
+
+    activity_peaks: Optional[list[list[int]]] = None
+    if stage_config.timesteps == Timesteps.activity_peaks:
+        with open(timesteps_analysis_results_abs_path / activity_peaks_json_filename, "r") as f:
+            activity_peaks = json.load(f)  # channel -> list of peak timesteps
+
+    if stage_config.num_inference_steps is not None:
+        pipe.scheduler.set_timesteps(stage_config.num_inference_steps)
+    active_scheduler_timesteps = [int(t) for t in pipe.scheduler.timesteps.tolist()]
 
     n_channels = max_activation.shape[0]
     start_channel = stage_config.start_channel if stage_config.start_channel is not None else 0
@@ -129,6 +201,9 @@ def generate_priors(
                 steer_timesteps = active_timesteps[channel]
             elif stage_config.timesteps == Timesteps.all_timesteps:
                 steer_timesteps = sorted_timesteps
+            elif stage_config.timesteps == Timesteps.activity_peaks:
+                assert activity_peaks is not None
+                steer_timesteps = activity_peaks[channel]
             else:
                 raise ValueError(f"Unsupported timesteps option: {stage_config.timesteps}")
 
@@ -137,16 +212,23 @@ def generate_priors(
             else:
                 steer_strength = stage_config.steer_strength_scale
 
+            strength_map, remapped_timesteps = remap_steering_schedule(
+                sorted_timesteps=sorted_timesteps,
+                max_activation_channel=max_activation[channel],
+                target_timesteps=steer_timesteps,
+                steer_strength=steer_strength,
+                active_scheduler_timesteps=active_scheduler_timesteps,
+            )
+
             latents = model_wrapper.steer(
-                channel = channel,
-                strength={
-                    ts: max_act * steer_strength
-                    for ts, max_act in zip(sorted_timesteps, max_activation[channel])
-                },
-                timesteps=steer_timesteps,
+                channel=channel,
+                strength=strength_map,
+                timesteps=remapped_timesteps,
                 n_results=stage_config.n_results,
                 seeds=stage_config.seeds,
-                output_type="latent"
+                output_type="latent",
+                guidance_scale=stage_config.guidance_scale,
+                num_inference_steps=stage_config.num_inference_steps,
             )
 
             latents = latents.detach()
@@ -204,7 +286,9 @@ def run_prior(config: ExperimentConfig):
     stage_config = cast(PriorStageConfig, config.stage_config)
     use_sae = config.use_sae
 
-    timesteps_analysis_results_abs_path = config.outputs_dir / stage_config.timestep_analysis_results_dir
+    timesteps_analysis_results_abs_path = Path(config.outputs_dir) / Path(
+        stage_config.timestep_analysis_results_dir
+    )
 
     generate_priors(
         config=config,

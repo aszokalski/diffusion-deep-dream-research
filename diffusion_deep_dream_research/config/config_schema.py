@@ -36,6 +36,7 @@ class Stage(str, Enum):
     prior = "prior"
     deep_dream = "deep_dream"
     representation = "representation"
+    evolution = "evolution"
 
 
 @dataclass
@@ -100,6 +101,8 @@ class PriorStageConfig(StageConfig):
     steer_strength_scale: float = MISSING
     steer_strength_scale_sae: Optional[float] = None
     log_every_n_steps: int = MISSING
+    guidance_scale: float = 1.0
+    num_inference_steps: Optional[int] = None
 
 
 @dataclass
@@ -188,6 +191,31 @@ class RepresentationStageConfig(StageConfig):
 
 
 @dataclass
+class EvolutionStageConfig(StageConfig):
+    name: str = "evolution"
+    timestep_analysis_results_dir: Path = MISSING
+    channels: Optional[list[int]] = None
+    channels_sae: Optional[list[int]] = None
+    use_sae_features: bool = True
+    n_results: int = 3
+    seeds: list[int] = field(default_factory=lambda: [1024, 1111, 4359])
+    population_size: int = 16
+    num_generations: int = 15
+    seed: int = 42
+    crossover_operator: str = "rotated_de"
+    evaluator_backend: str = "tiered_t2"
+    vlm_model: str = "claude-3-5-sonnet-20241022"
+    tier1_hf_threshold: float = 0.25
+    tier2_coherence_threshold: float = 0.65
+    max_prior_steps: Optional[int] = None
+    max_deep_dream_steps: Optional[int] = None
+    use_just_one_timestep: bool = True
+    see_through_schedule_noise: bool = True
+    resume: bool = True
+    save_pareto_images: bool = True
+
+
+@dataclass
 class FabricConfig:
     accelerator: str
     strategy: str = "ddp"
@@ -258,3 +286,4 @@ def register_configs():
     cs.store(group="stages", name="prior_schema", node=PriorStageConfig)
     cs.store(group="stages", name="deep_dream_schema", node=DeepDreamStageConfig)
     cs.store(group="stages", name="representation_schema", node=RepresentationStageConfig)
+    cs.store(group="stages", name="evolution_schema", node=EvolutionStageConfig)

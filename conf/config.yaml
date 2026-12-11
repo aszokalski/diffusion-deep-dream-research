@@ -11,6 +11,7 @@ defaults:
   - stages/prior@stages.prior
   - stages/deep_dream@stages.deep_dream
   - stages/representation@stages.representation
+  - stages/evolution@stages.evolution
   - infrastructure: athena
   - _self_
 

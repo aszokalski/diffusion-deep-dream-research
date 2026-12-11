@@ -235,6 +235,15 @@ def main() -> int:
     parser.add_argument("--run", default=None, help="Extra Hydra args passed to `main.py`.")
     parser.add_argument("--run-stage1-baseline", action="store_true")
     parser.add_argument("--baseline-args", default="", help="Extra args for run-stage1-baseline.py")
+    parser.add_argument("--run-stage2-evolution", action="store_true")
+    parser.add_argument(
+        "--stage2-args", default="", help="Extra args for run-stage2-evolution.py"
+    )
+    parser.add_argument(
+        "--stage2-outputs",
+        action="store_true",
+        help="Pull Stage 2 verification report & artifacts bundle instead of Stage 1 outputs.",
+    )
     parser.add_argument("--watchdog-dry-run", action="store_true")
     parser.add_argument("--pull-outputs", action="store_true")
     parser.add_argument("--stop", action="store_true")
@@ -251,6 +260,7 @@ def main() -> int:
             args.sync,
             args.run is not None,
             args.run_stage1_baseline,
+            args.run_stage2_evolution,
             args.watchdog_dry_run,
             args.pull_outputs,
             args.stop,
@@ -260,21 +270,35 @@ def main() -> int:
         parser.print_help()
         return 2
 
+    needs_ssh = any(
+        [
+            args.setup,
+            args.sync,
+            args.run is not None,
+            args.run_stage1_baseline,
+            args.run_stage2_evolution,
+            args.watchdog_dry_run,
+            args.pull_outputs,
+        ]
+    )
     target = resolve_remote_target(args.host, args.instance_name, args.remote_user)
     if target is None:
         if args.dry_run:
             target = args.instance_name
-        else:
+        elif needs_ssh:
             print(
                 f"ERROR: Could not resolve SSH host for instance `{args.instance_name}`.\n"
                 "Run `brev launch ...` + `brev open --ssh-config`, or pass `--host <ssh-alias>`.",
                 file=sys.stderr,
             )
+            if args.stop or args.auto_stop:
+                _run_cmd(["brev", "stop", args.instance_name], dry_run=args.dry_run, check=False)
             return 1
 
-    ssh_base = build_ssh_base(target)
+    ssh_base = build_ssh_base(target) if target is not None else None
 
     def sync_code() -> None:
+        assert ssh_base is not None and target is not None
         parent_dir = str(Path(args.remote_workspace).parent)
         chown_target = parent_dir if parent_dir != "/" else args.remote_workspace
         mkdir_cmd = (
@@ -286,10 +310,17 @@ def main() -> int:
         _run_cmd(build_rsync_cmd(target, args.remote_repo), dry_run=args.dry_run)
 
     try:
-        if args.sync or args.setup or args.run is not None or args.run_stage1_baseline:
+        if (
+            args.sync
+            or args.setup
+            or args.run is not None
+            or args.run_stage1_baseline
+            or args.run_stage2_evolution
+        ):
             sync_code()
 
         if args.setup:
+            assert ssh_base is not None
             setup_cmd = (
                 f"WORKSPACE_DIR={shlex.quote(args.remote_workspace)} "
                 f"BREV_REPO_DIR={shlex.quote(args.remote_repo)} "
@@ -298,6 +329,7 @@ def main() -> int:
             _run_cmd(ssh_base + [setup_cmd], dry_run=args.dry_run)
 
         if args.run is not None:
+            assert ssh_base is not None
             wrapper = f"{args.remote_repo}/scripts/brev/entrypoint-wrapper.sh"
             remote_cmd = (
                 f"bash {shlex.quote(wrapper)} python main.py infrastructure=brev {args.run}"
@@ -305,6 +337,7 @@ def main() -> int:
             _run_cmd(ssh_base + [remote_cmd], dry_run=args.dry_run)
 
         if args.run_stage1_baseline:
+            assert ssh_base is not None
             wrapper = f"{args.remote_repo}/scripts/brev/entrypoint-wrapper.sh"
             remote_cmd = (
                 f"bash {shlex.quote(wrapper)} python scripts/brev/run-stage1-baseline.py "
@@ -314,7 +347,19 @@ def main() -> int:
             )
             _run_cmd(ssh_base + [remote_cmd], dry_run=args.dry_run)
 
+        if args.run_stage2_evolution:
+            assert ssh_base is not None
+            wrapper = f"{args.remote_repo}/scripts/brev/entrypoint-wrapper.sh"
+            remote_cmd = (
+                f"bash {shlex.quote(wrapper)} python scripts/brev/run-stage2-evolution.py "
+                f"--experiment-name {shlex.quote(args.experiment_name)} "
+                f"--data-root {shlex.quote(args.remote_workspace + '/data')} "
+                f"{args.stage2_args}".strip()
+            )
+            _run_cmd(ssh_base + [remote_cmd], dry_run=args.dry_run)
+
         if args.watchdog_dry_run:
+            assert ssh_base is not None
             remote_cmd = (
                 "TMP_WD=$(mktemp -d) && mkdir -p \"$TMP_WD/bin\" && "
                 "printf '#!/usr/bin/env bash\\necho 0\\n' > \"$TMP_WD/bin/nvidia-smi\" && "
@@ -331,31 +376,50 @@ def main() -> int:
             _run_cmd(ssh_base + [remote_cmd], dry_run=args.dry_run)
 
         if args.pull_outputs:
+            assert target is not None
             local_dest = REPO_ROOT / "outputs" / args.experiment_name
             if not args.dry_run:
                 local_dest.mkdir(parents=True, exist_ok=True)
             remote_exp = f"{args.remote_workspace}/data/outputs/{args.experiment_name}"
-            _run_cmd(
-                [
-                    "rsync",
-                    "-az",
-                    f"{target}:{remote_exp}/stage1_verification_report.json",
-                    f"{target}:{remote_exp}/stage1_artifacts_bundle.tar.gz",
-                    f"{local_dest}/",
-                ],
-                dry_run=args.dry_run,
-            )
-            bundle = local_dest / "stage1_artifacts_bundle.tar.gz"
-            if not args.dry_run and bundle.exists():
-                extract_dir = REPO_ROOT / "outputs"
-                extract_dir.mkdir(parents=True, exist_ok=True)
+            pull_stage2 = bool(args.run_stage2_evolution or args.stage2_outputs)
+            pull_stage1 = bool(args.run_stage1_baseline or not pull_stage2)
+
+            artifact_pairs: list[tuple[str, str]] = []
+            if pull_stage1:
+                artifact_pairs.append(
+                    ("stage1_verification_report.json", "stage1_artifacts_bundle.tar.gz")
+                )
+            if pull_stage2:
+                artifact_pairs.append(
+                    ("stage2_verification_report.json", "stage2_artifacts_bundle.tar.gz")
+                )
+
+            for report_name, bundle_name in artifact_pairs:
                 _run_cmd(
-                    ["tar", "-xzf", str(bundle), "-C", str(extract_dir)],
+                    [
+                        "rsync",
+                        "-az",
+                        f"{target}:{remote_exp}/{report_name}",
+                        f"{target}:{remote_exp}/{bundle_name}",
+                        f"{local_dest}/",
+                    ],
                     dry_run=args.dry_run,
                 )
+                bundle = local_dest / bundle_name
+                if not args.dry_run and bundle.exists():
+                    extract_dir = REPO_ROOT / "outputs"
+                    extract_dir.mkdir(parents=True, exist_ok=True)
+                    _run_cmd(
+                        ["tar", "-xzf", str(bundle), "-C", str(extract_dir)],
+                        dry_run=args.dry_run,
+                    )
     finally:
         if args.stop or args.auto_stop:
-            _run_cmd(ssh_base + ["sync"], dry_run=args.dry_run, check=False)
+            if ssh_base is not None:
+                try:
+                    _run_cmd(ssh_base + ["sync"], dry_run=args.dry_run, check=False)
+                except Exception:
+                    pass
             _run_cmd(["brev", "stop", args.instance_name], dry_run=args.dry_run)
 
     return 0
