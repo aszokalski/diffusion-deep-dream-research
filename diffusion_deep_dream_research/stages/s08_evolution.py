@@ -245,7 +245,12 @@ def compute_tri_objectives(
         t2_passes.append(1.0 if diag.passed_tier_2 else 0.0)
         spectral_scores.append(float(diag.spectral_score))
 
-        if diag.passed_tier_1 and diag.tier_reached >= 2:
+        explicit_div = getattr(res, "diversity_score", None)
+        if explicit_div is not None:
+            diversities.append(float(np.clip(float(explicit_div), 0.0, 1.0)))
+            if diag.passed_tier_1 and diag.tier_reached >= 2:
+                dinov2_scores.append(float(diag.dinov2_coherence))
+        elif diag.passed_tier_1 and diag.tier_reached >= 2:
             dinov2_coh = float(diag.dinov2_coherence)
             dinov2_scores.append(dinov2_coh)
             diversities.append(float(np.clip(1.0 - dinov2_coh, 0.0, 1.0)))
@@ -325,12 +330,17 @@ def build_evaluator_from_stage_config(
     *,
     device: str | torch.device,
 ) -> "InterpretabilityEvaluator":
-    """Instantiate the configured interpretability evaluator backend."""
+    """Instantiate the configured interpretability evaluator backend from stage config."""
     from diffusion_deep_dream_research.core.metrics.interpretability_metric import (
         build_interpretability_evaluator,
     )
 
-    backend = stage_config.evaluator_backend.strip().lower()
+    raw_backend = stage_config.evaluator_backend
+    backend = (
+        raw_backend.strip().lower()
+        if raw_backend is not None and raw_backend.strip()
+        else "tiered_t2"
+    )
     if backend == "mock":
         return build_interpretability_evaluator("mock")
     return build_interpretability_evaluator(
@@ -340,6 +350,31 @@ def build_evaluator_from_stage_config(
         tier1_hf_threshold=stage_config.tier1_hf_threshold,
         tier2_coherence_threshold=stage_config.tier2_coherence_threshold,
     )
+
+
+def build_evaluator_from_config(
+    config: ExperimentConfig,
+    *,
+    device: str | torch.device,
+) -> "InterpretabilityEvaluator":
+    """Instantiate the interpretability metric from ``config.metric`` or legacy override.
+
+    Precedence:
+    1. Explicit ``stages.evolution.evaluator_backend`` when set (backward compatibility).
+    2. Top-level Hydra ``config.metric`` mapping (``conf/metric/*.yaml`` via ``_target_``).
+    3. Default fallback (``tiered_t2``).
+    """
+    from diffusion_deep_dream_research.core.metrics.interpretability_metric import (
+        build_interpretability_evaluator,
+    )
+
+    stage_config = cast(EvolutionStageConfig, config.stage_config)
+    raw_backend = stage_config.evaluator_backend
+    if raw_backend is not None and raw_backend.strip():
+        return build_evaluator_from_stage_config(stage_config, device=device)
+    if config.metric:
+        return build_interpretability_evaluator(config.metric, device=str(device))
+    return build_evaluator_from_stage_config(stage_config, device=device)
 
 
 def evaluate_genome_on_model(
@@ -474,22 +509,34 @@ def evaluate_genome_on_model(
             all_results.append(eval_result)
 
             diag = eval_result.diagnostics
-            ch_scores.append(
-                {
-                    "timestep": int(ts),
-                    "score": float(eval_result.score),
-                    "tier_reached": int(diag.tier_reached),
-                    "passed_tier_1": bool(diag.passed_tier_1),
-                    "passed_tier_2": bool(diag.passed_tier_2),
-                    "spectral_score": float(diag.spectral_score),
-                    "high_freq_ratio": float(diag.high_freq_ratio),
-                    "tv_ratio": float(diag.tv_ratio),
-                    "dinov2_coherence": float(diag.dinov2_coherence),
-                    "had_non_finite_latents": had_non_finite,
-                    "final_activation": float(step_stats.get("activation", 0.0)),
-                    "final_total_loss": float(step_stats.get("total_loss", 0.0)),
-                }
-            )
+            if hasattr(eval_result, "resolved_diversity_score"):
+                div_score = float(eval_result.resolved_diversity_score())
+            elif getattr(eval_result, "diversity_score", None) is not None:
+                div_score = float(eval_result.diversity_score)
+            elif diag.passed_tier_1 and diag.tier_reached >= 2:
+                div_score = float(np.clip(1.0 - float(diag.dinov2_coherence), 0.0, 1.0))
+            else:
+                div_score = 0.0
+
+            ch_entry: dict[str, Any] = {
+                "timestep": int(ts),
+                "score": float(eval_result.score),
+                "diversity_score": div_score,
+                "tier_reached": int(diag.tier_reached),
+                "passed_tier_1": bool(diag.passed_tier_1),
+                "passed_tier_2": bool(diag.passed_tier_2),
+                "spectral_score": float(diag.spectral_score),
+                "high_freq_ratio": float(diag.high_freq_ratio),
+                "tv_ratio": float(diag.tv_ratio),
+                "dinov2_coherence": float(diag.dinov2_coherence),
+                "had_non_finite_latents": had_non_finite,
+                "final_activation": float(step_stats.get("activation", 0.0)),
+                "final_total_loss": float(step_stats.get("total_loss", 0.0)),
+            }
+            extra_metrics = getattr(eval_result, "metrics", None)
+            if extra_metrics:
+                ch_entry["metrics"] = dict(extra_metrics)
+            ch_scores.append(ch_entry)
 
         per_channel_meta[str(channel)] = ch_scores
 
@@ -629,6 +676,14 @@ def run_evolution(
             stage_config.channels_sae if stage_config.use_sae_features else stage_config.channels
         )
         channels = [int(c) for c in explicit] if explicit else []
+        metric_name = (
+            getattr(evaluator, "name", evaluator.__class__.__name__)
+            if evaluator is not None
+            else (
+                stage_config.evaluator_backend
+                or str(config.metric.get("_target_", "pipeline_evaluator_fn"))
+            )
+        )
         eval_callback = pipeline_evaluator_fn
     else:
         logger.info("Starting Fabric for Stage 2 evolutionary tuning...")
@@ -674,8 +729,9 @@ def run_evolution(
         active_evaluator = (
             evaluator
             if evaluator is not None
-            else build_evaluator_from_stage_config(stage_config, device=fabric.device)
+            else build_evaluator_from_config(config, device=fabric.device)
         )
+        metric_name = getattr(active_evaluator, "name", active_evaluator.__class__.__name__)
 
         base_dd_cfg = config.stages.get(Stage.deep_dream)
         moment_penalty_weight: Optional[float] = None
@@ -796,11 +852,19 @@ def run_evolution(
         max_prior_steps=stage_config.max_prior_steps,
     )
     duration_sec = round(time.monotonic() - stage_start, 2)
+    metric_dict = dict(config.metric) if config.metric else {}
+    effective_backend = (
+        stage_config.evaluator_backend
+        or (str(metric_dict["_target_"]) if "_target_" in metric_dict else None)
+        or "tiered_t2"
+    )
     summary_payload = {
         "experiment_name": config.experiment_name,
         "use_sae_features": stage_config.use_sae_features,
         "channels": channels,
-        "evaluator_backend": stage_config.evaluator_backend,
+        "evaluator_backend": effective_backend,
+        "metric_name": metric_name,
+        "metric_config": metric_dict,
         "crossover_operator": stage_config.crossover_operator,
         "population_size": stage_config.population_size,
         "num_generations": stage_config.num_generations,

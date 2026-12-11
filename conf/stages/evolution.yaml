@@ -16,7 +16,9 @@ population_size: 16
 num_generations: 15
 seed: 42
 crossover_operator: "rotated_de"
-evaluator_backend: "tiered_t2"
+# Optional legacy backend name override; when null, the top-level Hydra `metric` group
+# (`conf/metric/*.yaml`, e.g. `metric=tiered_t2`, `metric=spectral`, `metric=mock`) is used.
+evaluator_backend: null
 vlm_model: "claude-3-5-sonnet-20241022"
 tier1_hf_threshold: 0.25
 tier2_coherence_threshold: 0.65

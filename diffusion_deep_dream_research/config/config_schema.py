@@ -203,7 +203,7 @@ class EvolutionStageConfig(StageConfig):
     num_generations: int = 15
     seed: int = 42
     crossover_operator: str = "rotated_de"
-    evaluator_backend: str = "tiered_t2"
+    evaluator_backend: Optional[str] = None
     vlm_model: str = "claude-3-5-sonnet-20241022"
     tier1_hf_threshold: float = 0.25
     tier2_coherence_threshold: float = 0.65
@@ -257,6 +257,7 @@ class ExperimentConfig:
 
     fabric: FabricConfig = MISSING
     brev: Optional[BrevConfig] = None
+    metric: dict[str, Any] = field(default_factory=dict)
 
     model_to_analyse: AssetConfig = MISSING
     target_layer_name: str = MISSING

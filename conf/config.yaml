@@ -13,6 +13,7 @@ defaults:
   - stages/representation@stages.representation
   - stages/evolution@stages.evolution
   - infrastructure: athena
+  - metric: tiered_t2
   - _self_
 
 project_name: "diffusion-deep-dream-research"

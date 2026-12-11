@@ -50,6 +50,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional s02_timestep_analysis output dir (relative to outputs_dir or absolute).",
     )
+    parser.add_argument(
+        "--metric",
+        default=None,
+        help=(
+            "Hydra metric config group name under conf/metric/ "
+            "(e.g. tiered_t2, tiered_t3, spectral, mock). Overrides --evaluator-backend when set."
+        ),
+    )
     parser.add_argument("--evaluator-backend", default="tiered_t2")
     parser.add_argument("--population-size", type=int, default=None)
     parser.add_argument("--num-generations", type=int, default=None)
@@ -114,6 +122,7 @@ def resolve_stage2_params(args: argparse.Namespace) -> dict[str, Any]:
         "experiment_name": args.experiment_name,
         "data_root": Path(args.data_root),
         "timestep_analysis_dir": args.timestep_analysis_dir,
+        "metric": args.metric,
         "evaluator_backend": args.evaluator_backend,
         "population_size": int(population_size),
         "num_generations": int(num_generations),
@@ -319,10 +328,16 @@ def build_evolution_overrides(
 ) -> list[str]:
     """Build Hydra override list for `main.py stage=evolution`."""
     seeds_json = json.dumps(params["seeds"], separators=(",", ":"))
+    metric_group = params.get("metric")
+    metric_override = (
+        f"metric={metric_group}"
+        if metric_group
+        else f"stages.evolution.evaluator_backend={params['evaluator_backend']}"
+    )
     overrides = [
         f"stages.evolution.timestep_analysis_results_dir={timestep_analysis_dir}",
         f"stages.evolution.use_sae_features={'true' if params['use_sae_features'] else 'false'}",
-        f"stages.evolution.evaluator_backend={params['evaluator_backend']}",
+        metric_override,
         f"stages.evolution.population_size={params['population_size']}",
         f"stages.evolution.num_generations={params['num_generations']}",
         f"stages.evolution.n_results={params['n_results']}",
@@ -555,6 +570,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "durations_sec": durations,
         "timestep_analysis_dir": str(ts_rel_or_abs),
         "evolution_dir": str(evo_rel),
+        "metric": params.get("metric"),
         "evaluator_backend": params["evaluator_backend"],
         "pareto_front_size": verified["pareto_front_size"],
         "total_evaluations": verified["history_records"],

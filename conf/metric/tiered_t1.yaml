@@ -1,0 +1,5 @@
+_target_: diffusion_deep_dream_research.core.metrics.interpretability_metric.TieredGatedInterpretabilityEvaluator
+max_tier: 1
+tier1_hf_threshold: 0.25
+tier1_tv_threshold: 0.35
+tier1_min_spectral_score: 0.40

@@ -18,12 +18,17 @@ import torch.nn as nn
 
 import diffusion_deep_dream_research.core.metrics as metrics_pkg
 from diffusion_deep_dream_research.core.metrics import (
+    METRIC_REGISTRY,
+    BaseInterpretabilityMetric,
     EvaluatorDiagnostics,
     InterpretabilityEvaluator,
     InterpretabilityResult,
     MockInterpretabilityEvaluator,
+    SpectralInterpretabilityMetric,
     TieredGatedInterpretabilityEvaluator,
     build_interpretability_evaluator,
+    list_interpretability_metrics,
+    register_interpretability_metric,
 )
 from diffusion_deep_dream_research.core.metrics import interpretability_metric as metric_mod
 
@@ -610,12 +615,128 @@ class TestTier3VLMJudge:
         assert 0.0 <= extreme_res.score <= 1.0
 
 
+class _CustomNoDeviceMetric(BaseInterpretabilityMetric):
+    """Minimal custom metric without a `device` constructor parameter."""
+
+    def __init__(self, bias: float = 0.65, pixel_div: float = 0.35) -> None:
+        self.bias = float(bias)
+        self.pixel_div = float(pixel_div)
+
+    def evaluate(
+        self,
+        images: Any,
+        feature_id: Any = None,
+    ) -> InterpretabilityResult:
+        del feature_id
+        batch = self._normalize_images(images)
+        return InterpretabilityResult(
+            score=self.bias,
+            diversity_score=self.pixel_div,
+            metrics={"batch_size": int(batch.shape[0])},
+        )
+
+
+class TestBaseInterpretabilityMetricAndResult:
+    def test_abc_enforcement_and_helpers(self) -> None:
+        with pytest.raises(TypeError):
+            BaseInterpretabilityMetric()  # type: ignore[abstract]
+
+        custom = _CustomNoDeviceMetric(bias=0.72, pixel_div=0.31)
+        assert isinstance(custom, BaseInterpretabilityMetric)
+        assert isinstance(custom, InterpretabilityEvaluator)
+        assert isinstance(MockInterpretabilityEvaluator(), BaseInterpretabilityMetric)
+        assert isinstance(SpectralInterpretabilityMetric(device="cpu"), BaseInterpretabilityMetric)
+        assert isinstance(
+            TieredGatedInterpretabilityEvaluator(device="cpu"), BaseInterpretabilityMetric
+        )
+        assert custom.name == "_CustomNoDeviceMetric"
+        assert custom.to("cpu") is custom
+
+        imgs = _make_smooth_gradient_tensor(batch_size=2, height=16, width=16)
+        res_eval = custom.evaluate(imgs, feature_id="ch1")
+        res_call = custom(imgs, feature_id="ch1")
+        assert res_eval == res_call
+        assert res_eval.score == pytest.approx(0.72)
+        assert res_eval.diversity_score == pytest.approx(0.31)
+        assert res_eval.metrics == {"batch_size": 2}
+        assert len(custom._to_pil_images(imgs)) == 2
+        assert len(custom._to_pil_images(_tensor_to_pil(imgs))) == 2
+
+    def test_result_defaults_validation_and_diversity_resolution(self) -> None:
+        minimal = InterpretabilityResult(score=0.75)
+        assert minimal.diagnostics == EvaluatorDiagnostics()
+        assert minimal.diversity_score is None
+        assert minimal.metrics == {}
+        assert minimal.resolved_diversity_score() == 0.0
+
+        explicit = InterpretabilityResult(score=0.75, diversity_score=0.42)
+        assert explicit.resolved_diversity_score() == pytest.approx(0.42)
+
+        tier2_fallback = InterpretabilityResult(
+            score=0.80,
+            diagnostics=EvaluatorDiagnostics(
+                tier_reached=2,
+                passed_tier_1=True,
+                passed_tier_2=True,
+                dinov2_coherence=0.70,
+            ),
+        )
+        assert tier2_fallback.resolved_diversity_score() == pytest.approx(0.30)
+
+        with pytest.raises(ValueError, match="diversity_score"):
+            InterpretabilityResult(score=0.5, diversity_score=1.5)
+        with pytest.raises(ValueError, match="diversity_score"):
+            InterpretabilityResult(score=0.5, diversity_score=math.nan)
+
+
+class TestSpectralInterpretabilityMetric:
+    def test_smooth_beats_checkerboard_and_diversity_semantics(self) -> None:
+        metric = SpectralInterpretabilityMetric(hf_threshold=0.25, tv_threshold=0.35, device="cpu")
+        assert metric.to("cpu") is metric
+
+        smooth = _make_smooth_gradient_tensor(batch_size=3, height=64, width=64)
+        checker = _make_checkerboard_tensor(batch_size=3, height=64, width=64, block_size=1)
+        res_smooth = metric.evaluate(smooth, feature_id=10)
+        res_checker = metric.evaluate(checker, feature_id=10)
+
+        assert res_smooth.diagnostics.passed_tier_1 is True
+        assert res_checker.diagnostics.passed_tier_1 is False
+        assert res_smooth.score > 0.6
+        assert res_smooth.score > res_checker.score
+        assert res_smooth.diversity_score is not None and res_smooth.diversity_score > 0.0
+        assert set(res_smooth.metrics.keys()) == {
+            "spectral_score",
+            "high_freq_ratio",
+            "tv_ratio",
+            "pixel_diversity",
+        }
+
+        single = metric.evaluate(smooth[:1])
+        assert single.diversity_score == 0.0
+
+        identical = metric.evaluate(smooth[:1].repeat(3, 1, 1, 1))
+        assert identical.diversity_score == pytest.approx(0.0, abs=1e-6)
+
+        with pytest.raises(ValueError, match="hf_threshold"):
+            SpectralInterpretabilityMetric(hf_threshold=0.0)
+        with pytest.raises(ValueError, match="tv_threshold"):
+            SpectralInterpretabilityMetric(tv_threshold=-0.1)
+
+
 class TestBuildInterpretabilityEvaluator:
     def test_factory_backends(self) -> None:
         ev_mock = build_interpretability_evaluator("mock", fixed_score=0.65, mock_tier=2)
         assert isinstance(ev_mock, MockInterpretabilityEvaluator)
         assert ev_mock.fixed_score == 0.65
         assert ev_mock.mock_tier == 2
+
+        ev_spectral = build_interpretability_evaluator(
+            "spectral",
+            device="cpu",
+            tier2_coherence_threshold=0.65,
+        )
+        assert isinstance(ev_spectral, SpectralInterpretabilityMetric)
+        assert ev_spectral.device == "cpu"
 
         ev_t1 = build_interpretability_evaluator("tiered_t1", device="cpu")
         assert isinstance(ev_t1, TieredGatedInterpretabilityEvaluator)
@@ -643,6 +764,44 @@ class TestBuildInterpretabilityEvaluator:
         )
         assert isinstance(ev, MockInterpretabilityEvaluator)
         assert ev.evaluate(_make_smooth_gradient_tensor(2)).score == 0.55
+
+    def test_hydra_target_mapping_and_device_to_propagation(self) -> None:
+        target_path = f"{_CustomNoDeviceMetric.__module__}.{_CustomNoDeviceMetric.__qualname__}"
+        custom = build_interpretability_evaluator(
+            {"_target_": target_path, "bias": 0.65, "pixel_div": 0.22},
+            device="cpu",
+        )
+        assert isinstance(custom, _CustomNoDeviceMetric)
+        assert custom.bias == 0.65
+        assert custom.evaluate(_make_smooth_gradient_tensor(2)).score == pytest.approx(0.65)
+
+        tiered = TieredGatedInterpretabilityEvaluator(
+            device="cpu",
+            max_tier=2,
+            dinov2_loader=lambda: _DummyBackbone(torch.ones(2, 8)),
+        )
+        _ = tiered.evaluate(_make_gaussian_blob_tensor(2))
+        assert tiered._dinov2_model is not None
+        assert tiered.to("cpu") is tiered
+        assert tiered.device == "cpu"
+
+        with pytest.raises(TypeError, match="InterpretabilityEvaluator"):
+            build_interpretability_evaluator({"_target_": "builtins.dict", "a": 1})
+
+        with pytest.raises(ValueError, match="_target_"):
+            build_interpretability_evaluator({"foo": "bar"})
+
+    def test_registry_register_and_list(self) -> None:
+        assert "spectral" in list_interpretability_metrics()
+        key = "_temp_custom_test_metric"
+        try:
+            register_interpretability_metric(key, _CustomNoDeviceMetric)
+            assert key in list_interpretability_metrics()
+            built = build_interpretability_evaluator(key, bias=0.81)
+            assert isinstance(built, _CustomNoDeviceMetric)
+            assert built.evaluate(_make_smooth_gradient_tensor(2)).score == pytest.approx(0.81)
+        finally:
+            METRIC_REGISTRY.pop(key, None)
 
     def test_unknown_backend_raises(self) -> None:
         with pytest.raises(ValueError, match="Unknown interpretability evaluator backend"):

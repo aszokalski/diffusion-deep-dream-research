@@ -24,11 +24,19 @@ from diffusion_deep_dream_research.config.config_schema import (
     Timesteps,
     register_configs,
 )
+from diffusion_deep_dream_research.core.metrics import (
+    BaseInterpretabilityMetric,
+    InterpretabilityResult,
+    MockInterpretabilityEvaluator,
+    SpectralInterpretabilityMetric,
+    TieredGatedInterpretabilityEvaluator,
+)
 from diffusion_deep_dream_research.core.model.hooked_model_wrapper import HookedModelWrapper
 from diffusion_deep_dream_research.stages.s04_prior import remap_steering_schedule
 from diffusion_deep_dream_research.stages.s08_evolution import (
     TimestepAnalysisData,
     build_deep_dream_stage_config,
+    build_evaluator_from_config,
     build_horizontal_montage,
     compute_tri_objectives,
     decoded_array_to_pil_images,
@@ -43,6 +51,22 @@ from diffusion_deep_dream_research.stages.s08_evolution import (
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONF_DIR = str(REPO_ROOT / "conf")
+
+
+class _CustomStage2Metric(BaseInterpretabilityMetric):
+    """Non-tiered custom metric subclass without `device` in `__init__`."""
+
+    def __init__(self, bias: float = 0.81, custom_div: float = 0.42) -> None:
+        self.bias = float(bias)
+        self.custom_div = float(custom_div)
+
+    def evaluate(self, images, feature_id=None) -> InterpretabilityResult:
+        del images, feature_id
+        return InterpretabilityResult(
+            score=self.bias,
+            diversity_score=self.custom_div,
+            metrics={"custom": 1.5},
+        )
 
 def _module_available(module_name: str) -> bool:
     try:
@@ -742,3 +766,123 @@ def test_s08_evolution_end_to_end_cpu_integration(tmp_path, monkeypatch):
     assert set(ch_images.keys()) == {1, 2}
     assert meta["effective_prior_steps"] == 4
     assert meta["effective_deep_dream_steps"] == 2
+
+
+@pytest.mark.parametrize(
+    ("preset", "expected_cls", "attr_name", "attr_val"),
+    [
+        ("mock", MockInterpretabilityEvaluator, "mock_tier", 3),
+        ("spectral", SpectralInterpretabilityMetric, "hf_threshold", 0.25),
+        ("tiered_t1", TieredGatedInterpretabilityEvaluator, "max_tier", 1),
+        ("tiered_t2", TieredGatedInterpretabilityEvaluator, "max_tier", 2),
+        ("tiered_t3", TieredGatedInterpretabilityEvaluator, "max_tier", 3),
+    ],
+)
+def test_hydra_metric_config_group_presets_and_instantiation(
+    preset, expected_cls, attr_name, attr_val, monkeypatch
+):
+    monkeypatch.setenv("BREV_DATA_ROOT", "/tmp/brev_metric")
+    register_configs()
+    with hydra.initialize_config_dir(config_dir=CONF_DIR, version_base=None):
+        cfg = hydra.compose(
+            config_name="config",
+            overrides=[
+                "stage=evolution",
+                "infrastructure=local",
+                "stages.evolution.timestep_analysis_results_dir=dummy/ts",
+                f"metric={preset}",
+            ],
+        )
+    exp_cfg: ExperimentConfig = OmegaConf.to_object(cfg)  # type: ignore[assignment]
+    assert exp_cfg.stages[Stage.evolution].evaluator_backend is None
+    ev = build_evaluator_from_config(exp_cfg, device="cpu")
+    assert isinstance(ev, expected_cls)
+    assert getattr(ev, attr_name) == attr_val
+
+
+def test_hydra_metric_inline_target_switching_and_legacy_precedence(monkeypatch):
+    monkeypatch.setenv("BREV_DATA_ROOT", "/tmp/brev_metric")
+    register_configs()
+    target_path = f"{_CustomStage2Metric.__module__}.{_CustomStage2Metric.__qualname__}"
+
+    # 1. Inline `_target_` replacement via `~metric +metric._target_=...`
+    with hydra.initialize_config_dir(config_dir=CONF_DIR, version_base=None):
+        cfg_custom = hydra.compose(
+            config_name="config",
+            overrides=[
+                "stage=evolution",
+                "infrastructure=local",
+                "stages.evolution.timestep_analysis_results_dir=dummy/ts",
+                "~metric",
+                f"+metric._target_={target_path}",
+                "+metric.bias=0.77",
+                "+metric.custom_div=0.33",
+            ],
+        )
+    exp_custom: ExperimentConfig = OmegaConf.to_object(cfg_custom)  # type: ignore[assignment]
+    ev_custom = build_evaluator_from_config(exp_custom, device="cpu")
+    assert isinstance(ev_custom, _CustomStage2Metric)
+    assert ev_custom.bias == pytest.approx(0.77)
+    assert ev_custom.custom_div == pytest.approx(0.33)
+
+    # 2. Legacy `stages.evolution.evaluator_backend` still overrides default `metric=tiered_t2`
+    with hydra.initialize_config_dir(config_dir=CONF_DIR, version_base=None):
+        cfg_legacy = hydra.compose(
+            config_name="config",
+            overrides=[
+                "stage=evolution",
+                "infrastructure=local",
+                "stages.evolution.timestep_analysis_results_dir=dummy/ts",
+                "stages.evolution.evaluator_backend=mock",
+            ],
+        )
+    exp_legacy: ExperimentConfig = OmegaConf.to_object(cfg_legacy)  # type: ignore[assignment]
+    ev_legacy = build_evaluator_from_config(exp_legacy, device="cpu")
+    assert isinstance(ev_legacy, MockInterpretabilityEvaluator)
+
+
+def test_custom_non_tiered_metric_flows_through_evaluate_genome_on_model(tmp_path):
+    from diffusion_deep_dream_research.core.evolution.genome import WholePipelineGenome
+
+    wrapper, _ = _make_tiny_hooked_wrapper()
+    analysis_data = TimestepAnalysisData(
+        frequency_in_top_k=np.ones((4, 3), dtype=np.float32),
+        sorted_timesteps=[100, 500, 900],
+        max_activation=np.ones((4, 3), dtype=np.float32) * 2.0,
+        active_timesteps=[[100, 500, 900] for _ in range(4)],
+        activity_peaks=[[500] for _ in range(4)],
+    )
+    custom_metric = _CustomStage2Metric(bias=0.81, custom_div=0.42)
+    genome = WholePipelineGenome.default_sd14()
+
+    objectives, meta, _ = evaluate_genome_on_model(
+        genome=genome,
+        model_wrapper=wrapper,
+        analysis_data=analysis_data,
+        channels=[1],
+        use_sae_features=False,
+        n_results=2,
+        seeds=[1024, 1111],
+        evaluator=custom_metric,
+        max_prior_steps=4,
+        max_deep_dream_steps=2,
+        tmp_eval_dir=tmp_path / "tmp_eval_custom",
+    )
+    assert objectives == pytest.approx((-0.81, genome.estimate_compute_cost(), -0.42))
+    assert meta["mean_diversity"] == pytest.approx(0.42)
+    assert meta["per_channel"]["1"][0]["diversity_score"] == pytest.approx(0.42)
+    assert meta["per_channel"]["1"][0]["metrics"] == {"custom": 1.5}
+
+
+def test_run_stage2_evolution_metric_cli_override():
+    stage2 = _load_script_module("run_stage2_evo_metric", "scripts/brev/run-stage2-evolution.py")
+    parser = stage2.build_arg_parser()
+    params = stage2.resolve_stage2_params(parser.parse_args(["--dry-run", "--metric", "spectral"]))
+    assert params["metric"] == "spectral"
+    overrides = stage2.build_evolution_overrides(
+        params,
+        timestep_analysis_dir=Path("stage1_baseline/Stage.timestep_analysis/2026-01-01/00-00-00"),
+        channels_sae=[5081, 1110],
+    )
+    assert "metric=spectral" in overrides
+    assert not any(ov.startswith("stages.evolution.evaluator_backend=") for ov in overrides)

@@ -1,0 +1,7 @@
+_target_: diffusion_deep_dream_research.core.metrics.interpretability_metric.TieredGatedInterpretabilityEvaluator
+max_tier: 2
+vlm_model: "claude-3-5-sonnet-20241022"
+tier1_hf_threshold: 0.25
+tier1_tv_threshold: 0.35
+tier1_min_spectral_score: 0.40
+tier2_coherence_threshold: 0.65

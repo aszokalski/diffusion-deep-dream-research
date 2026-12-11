@@ -10,15 +10,16 @@ Implements the 3-tier gated evaluation architecture specified in
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 import base64
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 import hashlib
 import io
 import json
 import math
 import re
-from typing import Any, Optional, Protocol, runtime_checkable
+from typing import Any, Optional, Protocol, Self, runtime_checkable
 
 import numpy as np
 from PIL import Image
@@ -26,12 +27,17 @@ import torch
 import torch.nn.functional as F
 
 __all__ = [
+    "BaseInterpretabilityMetric",
     "EvaluatorDiagnostics",
     "InterpretabilityEvaluator",
     "InterpretabilityResult",
+    "METRIC_REGISTRY",
     "MockInterpretabilityEvaluator",
+    "SpectralInterpretabilityMetric",
     "TieredGatedInterpretabilityEvaluator",
     "build_interpretability_evaluator",
+    "list_interpretability_metrics",
+    "register_interpretability_metric",
 ]
 
 _IMAGENET_MEAN = (0.485, 0.456, 0.406)
@@ -211,13 +217,29 @@ class InterpretabilityResult:
     """Canonical return object mapping candidate visualizations to a scalar score."""
 
     score: float
-    diagnostics: EvaluatorDiagnostics
+    diagnostics: EvaluatorDiagnostics = field(default_factory=EvaluatorDiagnostics)
+    diversity_score: Optional[float] = None
+    metrics: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if math.isnan(self.score) or not (0.0 <= self.score <= 1.0):
             raise ValueError(
                 f"Interpretability score must be in [0.0, 1.0], got {self.score}"
             )
+        if self.diversity_score is not None and (
+            math.isnan(self.diversity_score) or not (0.0 <= self.diversity_score <= 1.0)
+        ):
+            raise ValueError(
+                f"diversity_score must be in [0.0, 1.0], got {self.diversity_score}"
+            )
+
+    def resolved_diversity_score(self) -> float:
+        """Resolve cross-seed diversity in ``[0.0, 1.0]`` cleanly across metric backends."""
+        if self.diversity_score is not None:
+            return _clamp01(float(self.diversity_score))
+        if self.diagnostics.passed_tier_1 and self.diagnostics.tier_reached >= 2:
+            return _clamp01(1.0 - float(self.diagnostics.dinov2_coherence))
+        return 0.0
 
 
 @runtime_checkable
@@ -233,7 +255,111 @@ class InterpretabilityEvaluator(Protocol):
         ...
 
 
-class MockInterpretabilityEvaluator:
+class BaseInterpretabilityMetric(ABC):
+    """Abstract base class for pluggable interpretability metrics.
+
+    Subclasses only need to implement ``evaluate(images, feature_id=None)`` returning an
+    ``InterpretabilityResult``. Inheriting automatically satisfies ``InterpretabilityEvaluator``,
+    supports direct calling (`metric(images)`), provides image normalization helpers, and offers a
+    no-op ``to(device)`` hook for Hydra-instantiated configs.
+    """
+
+    @property
+    def name(self) -> str:
+        """Human-readable metric identifier (defaults to the subclass name)."""
+        return self.__class__.__name__
+
+    def __call__(
+        self,
+        images: Sequence[Image.Image] | torch.Tensor,
+        feature_id: Optional[str | int] = None,
+    ) -> InterpretabilityResult:
+        return self.evaluate(images, feature_id=feature_id)
+
+    def to(self, device: str | torch.device) -> Self:
+        """Optionally move underlying models to ``device`` (no-op by default)."""
+        del device
+        return self
+
+    @staticmethod
+    def _normalize_images(images: Sequence[Image.Image] | torch.Tensor) -> torch.Tensor:
+        """Normalize PIL images or tensors into float32 ``(K, 3, H, W)`` in ``[0.0, 1.0]``."""
+        return _normalize_images_to_tensor(images)
+
+    @staticmethod
+    def _to_pil_images(images: Sequence[Image.Image] | torch.Tensor) -> list[Image.Image]:
+        """Convert PIL sequences or tensors into RGB ``PIL.Image.Image`` instances."""
+        if isinstance(images, torch.Tensor):
+            return _tensor_to_pil_images(_normalize_images_to_tensor(images))
+        return [img.convert("RGB") for img in images]
+
+    @abstractmethod
+    def evaluate(
+        self,
+        images: Sequence[Image.Image] | torch.Tensor,
+        feature_id: Optional[str | int] = None,
+    ) -> InterpretabilityResult:
+        """Evaluates a batch of K seed images for a given feature."""
+
+
+def _compute_spectral_and_tv(
+    tensor_batch: torch.Tensor,
+    *,
+    hf_threshold: float,
+    tv_threshold: float,
+) -> tuple[float, float, float]:
+    """Compute centered 2D FFT high-frequency energy ratio, TV ratio, and spectral score."""
+    _, _, height, width = tensor_batch.shape
+    device = tensor_batch.device
+
+    gray = (
+        0.299 * tensor_batch[:, 0]
+        + 0.587 * tensor_batch[:, 1]
+        + 0.114 * tensor_batch[:, 2]
+    )
+    # Center grayscale per image before FFT so DC energy does not mask high-frequency noise.
+    gray = gray - gray.mean(dim=(-2, -1), keepdim=True)
+
+    fft = torch.fft.fft2(gray)
+    fft_shift = torch.fft.fftshift(fft, dim=(-2, -1))
+    power = torch.abs(fft_shift) ** 2
+
+    y_coords, x_coords = torch.meshgrid(
+        torch.arange(height, device=device) - height // 2,
+        torch.arange(width, device=device) - width // 2,
+        indexing="ij",
+    )
+    radius = torch.sqrt(x_coords.float() ** 2 + y_coords.float() ** 2)
+    max_r = max(min(height, width) / 2.0, 1.0)
+    cutoff = 0.35 * max_r
+
+    # Include all frequencies >= 0.35 * max_r across the full 2D spectrum (including corner
+    # diagonal Nyquist frequencies at radius > max_r where 1-pixel checkerboard energy lives).
+    high_mask = radius >= cutoff
+    hf_energy = power[:, high_mask].sum(dim=1)
+    total_energy = power.sum(dim=(-2, -1)) + 1e-8
+    hf_ratio = float((hf_energy / total_energy).mean().item())
+
+    if height > 1:
+        diff_h = torch.abs(tensor_batch[:, :, 1:, :] - tensor_batch[:, :, :-1, :]).mean()
+    else:
+        diff_h = torch.tensor(0.0, device=device)
+
+    if width > 1:
+        diff_w = torch.abs(tensor_batch[:, :, :, 1:] - tensor_batch[:, :, :, :-1]).mean()
+    else:
+        diff_w = torch.tensor(0.0, device=device)
+
+    tv_ratio = float((diff_h + diff_w).item())
+
+    hf_component = max(0.0, 1.0 - hf_ratio / hf_threshold)
+    tv_component = min(1.0, tv_threshold / (tv_ratio + 1e-5))
+    spectral_score = _clamp01(hf_component * tv_component)
+
+    return spectral_score, hf_ratio, tv_ratio
+
+
+class MockInterpretabilityEvaluator(BaseInterpretabilityMetric):
     """Zero-cost, deterministic offline evaluator for unit tests and local CI.
 
     Produces repeatable scores based on canonical normalized image statistics and a SHA-256
@@ -251,7 +377,7 @@ class MockInterpretabilityEvaluator:
         images: Sequence[Image.Image] | torch.Tensor,
         feature_id: Optional[str | int] = None,
     ) -> InterpretabilityResult:
-        tensor_batch = _normalize_images_to_tensor(images)
+        tensor_batch = self._normalize_images(images)
         arr = tensor_batch.cpu().numpy()
 
         var_score = float(np.clip(np.var(arr) * 4.0, 0.05, 0.95))
@@ -268,6 +394,8 @@ class MockInterpretabilityEvaluator:
             final_score = _clamp01(float(self.fixed_score))
         else:
             final_score = _clamp01(0.15 * spec_score + 0.25 * coherence + 0.60 * 0.82)
+
+        diversity = _clamp01(1.0 - coherence) if self.mock_tier >= 2 else 0.0
 
         diagnostics = EvaluatorDiagnostics(
             tier_reached=self.mock_tier,
@@ -287,10 +415,90 @@ class MockInterpretabilityEvaluator:
             raw_response={"mock": True, "feature_id": feature_id},
         )
 
-        return InterpretabilityResult(score=final_score, diagnostics=diagnostics)
+        return InterpretabilityResult(
+            score=final_score,
+            diagnostics=diagnostics,
+            diversity_score=diversity,
+            metrics={
+                "spectral_score": spec_score,
+                "dinov2_coherence": coherence,
+                "diversity_score": diversity,
+            },
+        )
 
 
-class TieredGatedInterpretabilityEvaluator:
+class SpectralInterpretabilityMetric(BaseInterpretabilityMetric):
+    """Non-tiered FFT spectral + TV metric with cross-seed pixel diversity.
+
+    Demonstrates an alternative metric built on ``BaseInterpretabilityMetric`` without any
+    external model downloads or VLM API calls.
+    """
+
+    def __init__(
+        self,
+        *,
+        hf_threshold: float = 0.25,
+        tv_threshold: float = 0.35,
+        device: Optional[str] = None,
+    ) -> None:
+        if hf_threshold <= 0.0:
+            raise ValueError(f"hf_threshold must be strictly positive, got {hf_threshold}")
+        if tv_threshold <= 0.0:
+            raise ValueError(f"tv_threshold must be strictly positive, got {tv_threshold}")
+        self.hf_threshold = float(hf_threshold)
+        self.tv_threshold = float(tv_threshold)
+        self.device = (
+            device if device is not None else ("cuda" if torch.cuda.is_available() else "cpu")
+        )
+
+    def to(self, device: str | torch.device) -> Self:
+        self.device = str(device)
+        return self
+
+    def evaluate(
+        self,
+        images: Sequence[Image.Image] | torch.Tensor,
+        feature_id: Optional[str | int] = None,
+    ) -> InterpretabilityResult:
+        del feature_id
+        tensor_batch = self._normalize_images(images).to(self.device)
+        spectral_score, hf_ratio, tv_ratio = _compute_spectral_and_tv(
+            tensor_batch,
+            hf_threshold=self.hf_threshold,
+            tv_threshold=self.tv_threshold,
+        )
+
+        batch_size = tensor_batch.shape[0]
+        if batch_size <= 1:
+            pixel_diversity = 0.0
+        else:
+            flat = tensor_batch.reshape(batch_size, -1).float()
+            dists = torch.cdist(flat, flat, p=2.0) / math.sqrt(max(flat.shape[1], 1))
+            off_diag_mask = ~torch.eye(batch_size, dtype=torch.bool, device=dists.device)
+            pixel_diversity = _clamp01(float(dists[off_diag_mask].mean().item()))
+
+        diagnostics = EvaluatorDiagnostics(
+            tier_reached=1,
+            passed_tier_1=hf_ratio <= self.hf_threshold,
+            passed_tier_2=False,
+            spectral_score=spectral_score,
+            high_freq_ratio=hf_ratio,
+            tv_ratio=tv_ratio,
+        )
+        return InterpretabilityResult(
+            score=spectral_score,
+            diagnostics=diagnostics,
+            diversity_score=pixel_diversity,
+            metrics={
+                "spectral_score": spectral_score,
+                "high_freq_ratio": hf_ratio,
+                "tv_ratio": tv_ratio,
+                "pixel_diversity": pixel_diversity,
+            },
+        )
+
+
+class TieredGatedInterpretabilityEvaluator(BaseInterpretabilityMetric):
     """Production 3-Tier Gated Interpretability Evaluator.
 
     - Tier 1: Centered 2D FFT high-frequency energy ratio + normalized total variation gate.
@@ -346,6 +554,13 @@ class TieredGatedInterpretabilityEvaluator:
     def client(self, value: Any) -> None:
         self.vlm_client = value
 
+    def to(self, device: str | torch.device) -> Self:
+        """Update target device and move cached DINOv2 backbone if already loaded."""
+        self.device = str(device)
+        if self._dinov2_model is not None and hasattr(self._dinov2_model, "to"):
+            self._dinov2_model = self._dinov2_model.to(self.device)
+        return self
+
     def _get_dinov2(self) -> torch.nn.Module:
         """Lazily loads and caches the DINOv2 vision backbone."""
         if self._dinov2_model is None:
@@ -373,54 +588,11 @@ class TieredGatedInterpretabilityEvaluator:
         Returns:
             Tuple ``(spectral_score, hf_ratio, tv_ratio)``.
         """
-        _, _, height, width = tensor_batch.shape
-        device = tensor_batch.device
-
-        gray = (
-            0.299 * tensor_batch[:, 0]
-            + 0.587 * tensor_batch[:, 1]
-            + 0.114 * tensor_batch[:, 2]
+        return _compute_spectral_and_tv(
+            tensor_batch,
+            hf_threshold=self.tier1_hf_threshold,
+            tv_threshold=self.tier1_tv_threshold,
         )
-        # Center grayscale per image before FFT so DC energy does not mask high-frequency noise.
-        gray = gray - gray.mean(dim=(-2, -1), keepdim=True)
-
-        fft = torch.fft.fft2(gray)
-        fft_shift = torch.fft.fftshift(fft, dim=(-2, -1))
-        power = torch.abs(fft_shift) ** 2
-
-        y_coords, x_coords = torch.meshgrid(
-            torch.arange(height, device=device) - height // 2,
-            torch.arange(width, device=device) - width // 2,
-            indexing="ij",
-        )
-        radius = torch.sqrt(x_coords.float() ** 2 + y_coords.float() ** 2)
-        max_r = max(min(height, width) / 2.0, 1.0)
-        cutoff = 0.35 * max_r
-
-        # Include all frequencies >= 0.35 * max_r across the full 2D spectrum (including corner
-        # diagonal Nyquist frequencies at radius > max_r where 1-pixel checkerboard energy lives).
-        high_mask = radius >= cutoff
-        hf_energy = power[:, high_mask].sum(dim=1)
-        total_energy = power.sum(dim=(-2, -1)) + 1e-8
-        hf_ratio = float((hf_energy / total_energy).mean().item())
-
-        if height > 1:
-            diff_h = torch.abs(tensor_batch[:, :, 1:, :] - tensor_batch[:, :, :-1, :]).mean()
-        else:
-            diff_h = torch.tensor(0.0, device=device)
-
-        if width > 1:
-            diff_w = torch.abs(tensor_batch[:, :, :, 1:] - tensor_batch[:, :, :, :-1]).mean()
-        else:
-            diff_w = torch.tensor(0.0, device=device)
-
-        tv_ratio = float((diff_h + diff_w).item())
-
-        hf_component = max(0.0, 1.0 - hf_ratio / self.tier1_hf_threshold)
-        tv_component = min(1.0, self.tier1_tv_threshold / (tv_ratio + 1e-5))
-        spectral_score = _clamp01(hf_component * tv_component)
-
-        return spectral_score, hf_ratio, tv_ratio
 
     def _evaluate_tier2_dinov2(self, tensor_batch: torch.Tensor) -> tuple[float, float]:
         """Extracts DINOv2 CLS embeddings and computes inter-seed cosine coherence.
@@ -577,6 +749,7 @@ class TieredGatedInterpretabilityEvaluator:
             return InterpretabilityResult(
                 score=_clamp01(0.15 * spec_score),
                 diagnostics=diagnostics,
+                diversity_score=0.0,
             )
 
         if self.max_tier == 1:
@@ -591,11 +764,13 @@ class TieredGatedInterpretabilityEvaluator:
             return InterpretabilityResult(
                 score=_clamp01(spec_score),
                 diagnostics=diagnostics,
+                diversity_score=0.0,
             )
 
         # Tier 2: DINOv2 cross-seed semantic coherence gate
         dinov2_coherence, pairwise_min = self._evaluate_tier2_dinov2(tensor_batch)
         coherence_for_score = _clamp01(dinov2_coherence)
+        diversity_score = _clamp01(1.0 - dinov2_coherence)
         passed_tier_2 = dinov2_coherence >= self.tier2_coherence_threshold
 
         if self.max_tier == 2 or not passed_tier_2:
@@ -610,7 +785,11 @@ class TieredGatedInterpretabilityEvaluator:
                 pairwise_cosine_min=pairwise_min,
             )
             composite_score = _clamp01(0.30 * spec_score + 0.70 * coherence_for_score)
-            return InterpretabilityResult(score=composite_score, diagnostics=diagnostics)
+            return InterpretabilityResult(
+                score=composite_score,
+                diagnostics=diagnostics,
+                diversity_score=diversity_score,
+            )
 
         # Tier 3: Multi-rubric agentic VLM judge
         pil_images = (
@@ -655,48 +834,155 @@ class TieredGatedInterpretabilityEvaluator:
             vlm_reasoning=str(vlm_res.get("reasoning", "")),
             raw_response=dict(vlm_res),
         )
-        return InterpretabilityResult(score=final_composite, diagnostics=diagnostics)
+        return InterpretabilityResult(
+            score=final_composite,
+            diagnostics=diagnostics,
+            diversity_score=diversity_score,
+        )
+
+
+METRIC_REGISTRY: dict[str, Callable[..., InterpretabilityEvaluator]] = {}
+
+
+def register_interpretability_metric(
+    name: str,
+    factory: Optional[Callable[..., InterpretabilityEvaluator]] = None,
+) -> Callable[..., Any]:
+    """Register an interpretability metric class or factory under ``name``.
+
+    Usable both as ``@register_interpretability_metric("my_metric")`` and as
+    ``register_interpretability_metric("my_metric", MyMetricClass)``.
+    """
+    normalized = name.strip().lower()
+    if not normalized:
+        raise ValueError("Interpretability metric name must be a non-empty string.")
+
+    def _decorator(
+        fn: Callable[..., InterpretabilityEvaluator],
+    ) -> Callable[..., InterpretabilityEvaluator]:
+        METRIC_REGISTRY[normalized] = fn
+        return fn
+
+    if factory is not None:
+        return _decorator(factory)
+    return _decorator
+
+
+def list_interpretability_metrics() -> list[str]:
+    """Return sorted registered metric backend names."""
+    return sorted(METRIC_REGISTRY.keys())
+
+
+def _build_mock_metric(**kwargs: Any) -> MockInterpretabilityEvaluator:
+    mock_kwargs = {k: v for k, v in kwargs.items() if k not in _TIERED_ONLY_KWARGS}
+    return MockInterpretabilityEvaluator(**mock_kwargs)
+
+
+def _build_spectral_metric(**kwargs: Any) -> SpectralInterpretabilityMetric:
+    filtered = {k: v for k, v in kwargs.items() if k not in (_TIERED_ONLY_KWARGS - {"device"})}
+    return SpectralInterpretabilityMetric(**filtered)
+
+
+def _build_tiered_t1_metric(**kwargs: Any) -> TieredGatedInterpretabilityEvaluator:
+    tier_kwargs = dict(kwargs)
+    tier_kwargs["max_tier"] = 1
+    return TieredGatedInterpretabilityEvaluator(**tier_kwargs)
+
+
+def _build_tiered_t2_metric(**kwargs: Any) -> TieredGatedInterpretabilityEvaluator:
+    tier_kwargs = dict(kwargs)
+    tier_kwargs["max_tier"] = 2
+    return TieredGatedInterpretabilityEvaluator(**tier_kwargs)
+
+
+def _build_tiered_t3_metric(**kwargs: Any) -> TieredGatedInterpretabilityEvaluator:
+    tier_kwargs = dict(kwargs)
+    tier_kwargs["max_tier"] = 3
+    return TieredGatedInterpretabilityEvaluator(**tier_kwargs)
+
+
+def _build_tiered_default_metric(**kwargs: Any) -> TieredGatedInterpretabilityEvaluator:
+    tier_kwargs = dict(kwargs)
+    tier_kwargs.setdefault("max_tier", 3)
+    return TieredGatedInterpretabilityEvaluator(**tier_kwargs)
+
+
+register_interpretability_metric("mock", _build_mock_metric)
+register_interpretability_metric("spectral", _build_spectral_metric)
+register_interpretability_metric("tiered_t1", _build_tiered_t1_metric)
+register_interpretability_metric("tiered_t2", _build_tiered_t2_metric)
+register_interpretability_metric("tiered_t3", _build_tiered_t3_metric)
+register_interpretability_metric("tiered", _build_tiered_default_metric)
+
+
+def _instantiate_from_mapping(
+    cfg_mapping: Mapping[str, Any],
+    **kwargs: Any,
+) -> InterpretabilityEvaluator:
+    from hydra.utils import instantiate
+    from omegaconf import OmegaConf
+
+    if OmegaConf.is_config(cfg_mapping):
+        raw_cfg = OmegaConf.to_container(cfg_mapping, resolve=True)
+        cfg_dict = dict(raw_cfg) if isinstance(raw_cfg, Mapping) else {}
+    else:
+        cfg_dict = dict(cfg_mapping)
+
+    if "_target_" in cfg_dict:
+        instance = instantiate(cfg_dict)
+        if not isinstance(instance, InterpretabilityEvaluator):
+            raise TypeError(
+                f"Instantiated object {type(instance).__name__} from `_target_` "
+                f"{cfg_dict['_target_']!r} does not satisfy InterpretabilityEvaluator."
+            )
+        device = kwargs.get("device")
+        if device is not None and cfg_dict.get("device") is None and hasattr(instance, "to"):
+            moved = instance.to(device)
+            if isinstance(moved, InterpretabilityEvaluator):
+                instance = moved
+        return instance
+
+    backend_name = cfg_dict.pop("backend", None) or cfg_dict.pop("name", None)
+    if backend_name is not None:
+        merged_kwargs = {**cfg_dict, **kwargs}
+        return build_interpretability_evaluator(str(backend_name), **merged_kwargs)
+
+    raise ValueError(
+        "Metric config mapping must define either `_target_` (for Hydra instantiation) "
+        f"or `backend`/`name` (registered backends: {list_interpretability_metrics()})."
+    )
 
 
 def build_interpretability_evaluator(
-    backend: str = "mock",
+    backend: str | Mapping[str, Any] | InterpretabilityEvaluator = "mock",
     **kwargs: Any,
 ) -> InterpretabilityEvaluator:
-    """Factory instantiating an ``InterpretabilityEvaluator`` for the requested backend.
+    """Instantiate an ``InterpretabilityEvaluator`` from a registry name, Hydra config, or object.
 
-    Supported backends:
-    - ``"mock"``: ``MockInterpretabilityEvaluator`` (zero-cost deterministic offline evaluator)
-    - ``"tiered_t1"``: ``TieredGatedInterpretabilityEvaluator(max_tier=1, ...)``
-    - ``"tiered_t2"``: ``TieredGatedInterpretabilityEvaluator(max_tier=2, ...)``
-    - ``"tiered_t3"`` / ``"tiered"``: ``TieredGatedInterpretabilityEvaluator(max_tier=3, ...)``
+    Supported string backends include ``"mock"``, ``"spectral"``, ``"tiered_t1"``,
+    ``"tiered_t2"``, ``"tiered_t3"``, ``"tiered"``, plus any metric registered via
+    :func:`register_interpretability_metric`. When given a Hydra config mapping containing
+    ``_target_``, instantiates it cleanly via ``hydra.utils.instantiate`` and calls
+    ``.to(device)`` if available without forcing ``device`` into custom ``__init__`` signatures.
     """
+    if isinstance(backend, InterpretabilityEvaluator):
+        device = kwargs.get("device")
+        if device is not None and hasattr(backend, "to"):
+            moved = backend.to(device)
+            if isinstance(moved, InterpretabilityEvaluator):
+                return moved
+        return backend
+
+    if isinstance(backend, Mapping):
+        return _instantiate_from_mapping(backend, **kwargs)
+
     normalized = backend.strip().lower()
+    factory = METRIC_REGISTRY.get(normalized)
+    if factory is not None:
+        return factory(**kwargs)
 
-    if normalized == "mock":
-        mock_kwargs = {
-            k: v for k, v in kwargs.items() if k not in _TIERED_ONLY_KWARGS
-        }
-        return MockInterpretabilityEvaluator(**mock_kwargs)
-
-    if normalized == "tiered_t1":
-        tier_kwargs = dict(kwargs)
-        tier_kwargs["max_tier"] = 1
-        return TieredGatedInterpretabilityEvaluator(**tier_kwargs)
-
-    if normalized == "tiered_t2":
-        tier_kwargs = dict(kwargs)
-        tier_kwargs["max_tier"] = 2
-        return TieredGatedInterpretabilityEvaluator(**tier_kwargs)
-
-    if normalized in ("tiered_t3", "tiered"):
-        tier_kwargs = dict(kwargs)
-        if normalized == "tiered_t3":
-            tier_kwargs["max_tier"] = 3
-        else:
-            tier_kwargs.setdefault("max_tier", 3)
-        return TieredGatedInterpretabilityEvaluator(**tier_kwargs)
-
+    supported = ", ".join(repr(name) for name in list_interpretability_metrics())
     raise ValueError(
         f"Unknown interpretability evaluator backend: {backend!r}. "
-        "Supported backends: 'mock', 'tiered_t1', 'tiered_t2', 'tiered_t3', 'tiered'."
+        f"Supported backends: {supported}."
     )

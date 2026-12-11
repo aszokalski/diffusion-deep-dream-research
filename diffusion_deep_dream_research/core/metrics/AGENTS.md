@@ -7,14 +7,13 @@
 - `__init__.py`: Re-exports the public metric types, evaluator implementations, and backend factory.
 - `interpretability_metric.py`:
   - `EvaluatorDiagnostics`: Frozen dataclass capturing per-tier telemetry (`tier_reached`, gate flags, spectral/TV metrics, DINOv2 coherence, VLM rubric scores, and raw API payload).
-  - `InterpretabilityResult`: Frozen dataclass pairing a validated `score` in `[0.0, 1.0]` with `EvaluatorDiagnostics`.
+  - `InterpretabilityResult`: Frozen dataclass pairing a validated `score` in `[0.0, 1.0]` with optional `diagnostics` (default `EvaluatorDiagnostics()`), optional `diversity_score` in `[0.0, 1.0]`, custom `metrics` dict, and `resolved_diversity_score()`.
   - `InterpretabilityEvaluator`: `@runtime_checkable` structural `Protocol` defining `evaluate(images, feature_id=None) -> InterpretabilityResult`.
+  - `BaseInterpretabilityMetric`: Abstract base class (`ABC`) implementing `InterpretabilityEvaluator`, `__call__`, `.name`, `.to(device)` hook, and `_normalize_images` / `_to_pil_images` helpers so alternative (non-tiered) metrics can be authored cleanly.
   - `MockInterpretabilityEvaluator`: Deterministic, zero-cost, offline evaluator for local CI and fast testing.
-  - `TieredGatedInterpretabilityEvaluator`: Production 3-tier gated evaluator:
-    - **Tier 1** (`_evaluate_tier1_spectral`): Zero-mean centered 2D FFT high-frequency energy ratio (`radius >= 0.35 * max_r` across the full 2D power spectrum, catching diagonal Nyquist checkerboards) and normalized total variation gate.
-    - **Tier 2** (`_evaluate_tier2_dinov2`): Lazily loads `dinov2_vitl14` (or injected `dinov2_loader`), computes L2-normalized CLS embeddings on 224x224 ImageNet-normalized images, and evaluates inter-seed off-diagonal cosine coherence (handling `K == 1` cleanly without NaN).
-    - **Tier 3** (`_evaluate_tier3_vlm`): Supports custom `vlm_judge_fn`, Anthropic-style `.messages.create(...)` over a horizontal JPEG montage with safe JSON fence parsing, or deterministic offline fallback.
-  - `build_interpretability_evaluator(backend="mock", **kwargs)`: Factory supporting `"mock"`, `"tiered_t1"`, `"tiered_t2"`, `"tiered_t3"`, and `"tiered"`.
+  - `SpectralInterpretabilityMetric`: Non-tiered 2D FFT spectral + TV + pairwise pixel L2 diversity metric.
+  - `TieredGatedInterpretabilityEvaluator`: Production 3-tier gated evaluator (`Tier 1` FFT/TV -> `Tier 2` `dinov2_vitl14` -> `Tier 3` VLM judge).
+  - `METRIC_REGISTRY` / `register_interpretability_metric` / `list_interpretability_metrics` / `build_interpretability_evaluator(backend="mock", **kwargs)`: Extensible factory accepting registry names (`"mock"`, `"spectral"`, `"tiered_t1"`, `"tiered_t2"`, `"tiered_t3"`, `"tiered"`), Hydra config mappings (`_target_` via `conf/metric/*.yaml`), or evaluator instances.
 
 ## 3. Dependencies and Relationships
 - Relies only on standard dependencies already declared in `pyproject.toml` (`torch`, `numpy`, `Pillow`, stdlib).

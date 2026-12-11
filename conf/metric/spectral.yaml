@@ -1,0 +1,3 @@
+_target_: diffusion_deep_dream_research.core.metrics.interpretability_metric.SpectralInterpretabilityMetric
+hf_threshold: 0.25
+tv_threshold: 0.35
